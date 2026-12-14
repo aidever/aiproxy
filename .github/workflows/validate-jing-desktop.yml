@@ -55,8 +55,11 @@ jobs:
           shared-key: ${{ matrix.target }}
           cache-on-failure: true
       - name: Verify desktop and privileged helper boundaries
+        shell: bash
         run: |
           node scripts/verify-jing-desktop.mjs
+          rustc --edition=2024 --test src-tauri/src/core/sysopt/proxy_lease.rs -o lease-tests.exe
+          ./lease-tests.exe
           cargo metadata --locked --no-deps --format-version 1 > desktop-metadata.json
           cargo metadata --manifest-path vendor/jing-service/Cargo.toml --locked --no-deps --format-version 1 > service-metadata.json
       - name: Prepare Jing resources and sidecars
@@ -78,12 +81,12 @@ jobs:
           app=(macos/*.app)
           test "${app[0]}" = "macos/Jing.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${app[0]}/Contents/Info.plist")" = "cn.jingproxy.verge"
-          lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/jing"
+          lipo "${app[0]}/Contents/MacOS/jing" -verify_arch arm64
           for bin in jing-service jing-service-install jing-service-uninstall; do
-            lipo -verify_arch arm64 "${app[0]}/Contents/Resources/resources/$bin"
+            lipo "${app[0]}/Contents/Resources/resources/$bin" -verify_arch arm64
           done
           for bin in jing-mihomo jing-mihomo-alpha; do
-            lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/$bin"
+            lipo "${app[0]}/Contents/MacOS/$bin" -verify_arch arm64
           done
           codesign --verify --deep --strict "${app[0]}"
           hdiutil verify dmg/*.dmg
