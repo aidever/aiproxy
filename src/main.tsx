@@ -1,6 +1,7 @@
 import './assets/styles/index.scss'
 
 import { ResizeObserver } from '@juggle/resize-observer'
+import { isTauri } from '@tauri-apps/api/core'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
@@ -60,6 +61,11 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
 }
 
 const bootstrap = async () => {
+  if (isTauri() && /Android/i.test(navigator.userAgent)) {
+    const { default: AndroidHome } = await import('./pages/android-home')
+    createRoot(container).render(<AndroidHome />)
+    return
+  }
   const appDataPromise = preloadAppData()
   void preloadHomePageCards()
 

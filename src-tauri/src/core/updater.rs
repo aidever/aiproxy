@@ -266,6 +266,10 @@ impl SilentUpdater {
     /// Checks the server; Windows receives `/LANG` to suppress the NSIS language dialog,
     /// see `packages/windows/installer.nsi`.
     async fn check(app_handle: &tauri::AppHandle) -> Result<Option<Update>> {
+        anyhow::ensure!(
+            app_handle.config().plugins.0.contains_key("updater"),
+            "Jing has no signed update channel"
+        );
         let updater_builder = app_handle.updater_builder();
         #[cfg(target_os = "windows")]
         let updater_builder = {

@@ -17,3 +17,5 @@ target
 .vfox
 .claude
 .zed
+
+dist-headless

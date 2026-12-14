@@ -44,7 +44,7 @@ const RuleItem = (props: Props) => {
         {lineNo}
       </Typography>
 
-      <Box sx={{ userSelect: 'text' }}>
+      <Box sx={{ userSelect: 'text', minWidth: 0, overflowWrap: 'anywhere' }}>
         <Typography component="h6" variant="subtitle1" color="text.primary">
           {value.payload || '-'}
         </Typography>

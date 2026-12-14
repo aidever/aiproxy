@@ -82,11 +82,11 @@ mod tests {
 
     #[tokio::test]
     async fn effective_port_prefers_a_bound_core_port() {
-        assert_eq!(resolve_effective(|| async { Ok(7898) }, 7897).await, 7898);
-        assert_eq!(resolve_effective(|| async { Ok(0) }, 7897).await, 7897);
+        assert_eq!(resolve_effective(|| async { Ok(17898) }, 17897).await, 17898);
+        assert_eq!(resolve_effective(|| async { Ok(0) }, 17897).await, 17897);
         assert_eq!(
-            resolve_effective(|| async { anyhow::bail!("core is not running") }, 7897).await,
-            7897
+            resolve_effective(|| async { anyhow::bail!("core is not running") }, 17897).await,
+            17897
         );
     }
 }

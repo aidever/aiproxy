@@ -24,12 +24,18 @@ clippy = ["tauri/test"]
 perf-harness = ["dep:tauri-plugin-wdio-webdriver"]
 
 [package.metadata.bundle]
-identifier = "io.github.clash-verge-rev.clash-verge-rev"
+identifier = "cn.jingproxy.verge"
 
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+tauri = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+clash-verge-ai = { workspace = true, features = ["specta"] }
 clash-verge-draft = { workspace = true }
 clash-verge-task = { workspace = true }
 clash-verge-media-unlock = { workspace = true }
@@ -57,8 +63,6 @@ parking_lot = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }
 log = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
 tristr = { workspace = true }
 socket2 = { workspace = true }
@@ -97,7 +101,7 @@ tracing = { workspace = true }
 tauri-plugin-devtools = { version = "2.2.3", optional = true }
 tauri-plugin-mihomo = { git = "https://github.com/clash-verge-rev/tauri-plugin-mihomo", rev = "43648f00f599762d7db96179d6737046cbf293b4" }
 async-trait = "0.1.92"
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false, features = ["client"] }
+clash_verge_service_ipc = { path = "../vendor/jing-service", version = "2.8.2", default-features = false, features = ["client"] }
 arc-swap = "1.9.5"
 tokio-rustls = "0.26.6"
 rustls = { version = "0.23.49", features = ["aws_lc_rs"] }
@@ -109,7 +113,7 @@ specta = { workspace = true, features = ["derive", "function", "serde_json"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
 libc = "0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -118,7 +122,7 @@ tauri = { workspace = true, features = ["linux-ksni"] }
 # Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
 clash-verge-signal = { workspace = true }
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

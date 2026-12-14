@@ -1,0 +1,7 @@
+{
+  "identifier": "android-capability",
+  "platforms": ["android"],
+  "webviews": ["main"],
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

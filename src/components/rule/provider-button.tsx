@@ -142,9 +142,21 @@ export const ProviderButton = () => {
         variant="outlined"
         size="small"
         startIcon={<StorageOutlined />}
+        aria-label={t('rules.page.provider.trigger')}
+        title={t('rules.page.provider.trigger')}
+        sx={{
+          '@media(max-width: 480px)': {
+            minWidth: 44,
+            height: 44,
+            '& .MuiButton-startIcon': { m: 0 },
+            '& .provider-label': { display: 'none' },
+          },
+        }}
         onClick={() => setOpen(true)}
       >
-        {t('rules.page.provider.trigger')}
+        <span className="provider-label">
+          {t('rules.page.provider.trigger')}
+        </span>
       </Button>
 
       <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>

@@ -1,13 +1,8 @@
-import {
-  check,
-  type CheckOptions,
-  type Update,
-} from '@tauri-apps/plugin-updater'
+import type { CheckOptions, Update } from '@tauri-apps/plugin-updater'
 
-// The plugin's version comparator is overridden in src-tauri/src/lib.rs, so an update
-// returned by `check` is already installable and needs no extra filtering here.
+// Jing has no signed channel yet. Never offer the upstream app as an upgrade.
 export const checkForUpdate = async (
-  options?: CheckOptions,
+  _options?: CheckOptions,
 ): Promise<Update | null> => {
-  return check(options ?? {})
+  return null
 }

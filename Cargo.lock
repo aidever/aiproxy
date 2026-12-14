@@ -1099,6 +1099,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "chrono",
+ "clash-verge-ai",
  "clash-verge-backup-archive",
  "clash-verge-config-render",
  "clash-verge-draft",
@@ -1182,6 +1183,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "clash-verge-ai"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "specta",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "clash-verge-backup-archive"
 version = "0.1.0"
 dependencies = [
@@ -1203,6 +1218,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "clash-verge-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clash-verge-config-render",
+ "clash-verge-runtime-bundle",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.11.2",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "clash-verge-draft"
 version = "0.1.0"
 dependencies = [
@@ -1210,6 +1242,20 @@ dependencies = [
  "parking_lot 0.13.0",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "clash-verge-headless"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clash-verge-ai",
+ "clash-verge-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower-http",
 ]
 
 [[package]]
@@ -1334,7 +1380,6 @@ dependencies = [
 [[package]]
 name = "clash_verge_service_ipc"
 version = "2.8.2"
-source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?branch=main#3e06ff153e9cb19ae20e0a61f861b371d3f7b2aa"
 dependencies = [
  "anyhow",
  "kode-bridge",
@@ -3313,6 +3358,12 @@ name = "http-range"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "21dec9db110f5f872ed9699c3ecf50cf16f423502706ba5c72462e28d3157573"
+
+[[package]]
+name = "http-range-header"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
 
 [[package]]
 name = "httparse"
@@ -8390,6 +8441,11 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
  "pin-project-lite",
  "tokio",
  "tokio-util",

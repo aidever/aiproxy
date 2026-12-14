@@ -17,6 +17,17 @@ const setVisible = (next: boolean) => {
 const startTracking = () => {
   let active = true
   let visibilityTimer: ReturnType<typeof setTimeout> | null = null
+  // A normal browser has no native window lifecycle.
+  if (!('__TAURI_INTERNALS__' in window)) {
+    const update = () => setVisible(isDocumentVisible())
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('focus', update)
+    update()
+    return () => {
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('focus', update)
+    }
+  }
   const appWindow = getCurrentWindow()
 
   const updateVisible = async () => {

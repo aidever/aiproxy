@@ -1,0 +1,26 @@
+.verge-headless .layout-content__right {
+  min-width: 0;
+}
+.verge-headless .the-content {
+  width: 100%;
+}
+@media (max-width: 600px) {
+  .verge-headless .layout-content__left {
+    width: 48px;
+    min-width: 48px;
+    flex: 0 0 48px;
+    overflow: hidden;
+    padding: 0;
+  }
+  .verge-headless .the-logo svg:not(:first-child),
+  .verge-headless .the-menu .MuiListItemText-root {
+    display: none;
+  }
+  .verge-headless .the-menu .MuiListItemButton-root {
+    padding: 8px;
+    margin-inline: auto;
+    width: 36px;
+    min-width: 36px;
+    justify-content: center;
+  }
+}

@@ -6,33 +6,56 @@
 // mechanical pass.
 #![allow(unreachable_pub)]
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::run;
+
+#[cfg(not(target_os = "android"))]
 mod cmd;
+#[cfg(not(target_os = "android"))]
 pub mod config;
+#[cfg(not(target_os = "android"))]
 mod constants;
+#[cfg(not(target_os = "android"))]
 mod core;
+#[cfg(not(target_os = "android"))]
 mod enhance;
+#[cfg(not(target_os = "android"))]
 mod feat;
+#[cfg(not(target_os = "android"))]
 pub mod ipc;
+#[cfg(not(target_os = "android"))]
 mod process;
+#[cfg(not(target_os = "android"))]
 pub mod utils;
 
+#[cfg(not(target_os = "android"))]
 use crate::constants::files;
+#[cfg(not(target_os = "android"))]
 use crate::{
     core::handle,
     process::AsyncHandler,
     utils::{resolve, server},
 };
+#[cfg(not(target_os = "android"))]
 use anyhow::Result;
+#[cfg(not(target_os = "android"))]
 use clash_verge_logging::{Type, logging};
+#[cfg(not(target_os = "android"))]
 use std::sync::OnceLock;
+#[cfg(not(target_os = "android"))]
 use tauri::{AppHandle, Manager as _};
 #[cfg(target_os = "macos")]
 use tauri_plugin_autostart::MacosLauncher;
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_deep_link::DeepLinkExt as _;
 
+#[cfg(not(target_os = "android"))]
 pub static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 
 /// Application initialization helper functions
+#[cfg(not(target_os = "android"))]
 mod app_init {
     use super::*;
 
@@ -50,14 +73,7 @@ mod app_init {
         let mut builder = builder
             .plugin(tauri_plugin_clash_verge_sysinfo::init())
             .plugin(tauri_plugin_notification::init())
-            .plugin(
-                tauri_plugin_updater::Builder::new()
-                    .default_version_comparator(|current, release| {
-                        release.version > current
-                            || core::updater::is_build_to_stable(&current.to_string(), &release.version.to_string())
-                    })
-                    .build(),
-            )
+            // Jing has no signed update channel; never load the upstream updater.
             .plugin(tauri_plugin_clipboard_manager::init())
             .plugin(tauri_plugin_global_shortcut::Builder::new().build())
             .plugin(tauri_plugin_fs::init())
@@ -136,6 +152,7 @@ mod app_init {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StartupAction {
     Continue,
@@ -143,6 +160,7 @@ enum StartupAction {
     ExitFailure,
 }
 
+#[cfg(not(target_os = "android"))]
 fn handle_singleton_startup(
     result: Result<server::SingletonDisposition>,
     report_error: impl FnOnce(&anyhow::Error),
@@ -157,6 +175,7 @@ fn handle_singleton_startup(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn run() -> std::process::ExitCode {
     #[cfg(all(target_os = "macos", not(debug_assertions), not(test)))]
     if utils::macos_launch_guard::enforce_before_initialization() == utils::macos_launch_guard::LaunchDisposition::Exit
@@ -170,7 +189,7 @@ pub fn run() -> std::process::ExitCode {
         utils::dirs::preinit_app_data_dir().and_then(|root| core::owner_identity::repair_app_data_root_owner(&root))
     {
         // The logger is installed later in setup(), so this would otherwise be lost.
-        eprintln!("[clash-verge] 应用数据目录所有权修复失败: {error:#}");
+        eprintln!("[jing] 应用数据目录所有权修复失败: {error:#}");
         logging!(error, Type::Setup, "应用数据目录所有权修复失败: {error:#}");
     }
 
@@ -194,7 +213,7 @@ pub fn run() -> std::process::ExitCode {
                     .map(|s| (*s).to_string())
                     .or_else(|| panic.downcast_ref::<String>().cloned())
                     .unwrap_or_else(|| "unknown panic payload".to_string());
-                eprintln!("[clash-verge] panic during app setup ({stage}), continuing in degraded mode: {msg}");
+                eprintln!("[jing] panic during app setup ({stage}), continuing in degraded mode: {msg}");
                 logging!(
                     error,
                     Type::Setup,
@@ -275,7 +294,7 @@ pub fn run() -> std::process::ExitCode {
 
             #[cfg(target_os = "macos")]
             if let Some(window) = _app_handle.get_webview_window("main") {
-                let _ = window.set_title("Clash Verge");
+                let _ = window.set_title("Jing");
             }
         }
 
@@ -442,6 +461,7 @@ pub fn run() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+#[cfg(not(target_os = "android"))]
 #[cfg(test)]
 mod startup_tests {
     use super::{StartupAction, handle_singleton_startup};

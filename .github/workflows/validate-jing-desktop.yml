@@ -1,0 +1,117 @@
+name: Validate Jing desktop packages
+on:
+  push:
+    branches: ['build/validate-jing-desktop']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-validation-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  HUSKY: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  CARGO_PROFILE_RELEASE_LTO: 'false'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+  NODE_OPTIONS: '--max-old-space-size=4096'
+jobs:
+  native:
+    if: github.repository == 'aidever/aiproxy'
+    name: Native package / ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .tool-versions
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          run_install: false
+      - name: Restore the pinned upstream toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add ${{ matrix.target }}
+          rustc -vV
+          node --version
+          pnpm --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: jing-native-v1
+          shared-key: ${{ matrix.target }}
+          cache-on-failure: true
+      - name: Verify desktop and privileged helper boundaries
+        run: |
+          node scripts/verify-jing-desktop.mjs
+          cargo metadata --locked --no-deps --format-version 1 > desktop-metadata.json
+          cargo metadata --manifest-path vendor/jing-service/Cargo.toml --locked --no-deps --format-version 1 > service-metadata.json
+      - name: Prepare Jing resources and sidecars
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run prebuild ${{ matrix.target }}
+      - name: Build Jing Tauri app and installer (no updater assets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "require('node:fs').writeFileSync('ci-no-updater.json', JSON.stringify({bundle:{createUpdaterArtifacts:false,...(process.platform==='darwin'?{macOS:{signingIdentity:'-'}}:{})}}))"
+          pnpm exec tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config ci-no-updater.json
+      - name: Verify arm64 app and disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target/${{ matrix.target }}/release/bundle
+          app=(macos/*.app)
+          test "${app[0]}" = "macos/Jing.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${app[0]}/Contents/Info.plist")" = "cn.jingproxy.verge"
+          lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/jing"
+          for bin in jing-service jing-service-install jing-service-uninstall; do
+            lipo -verify_arch arm64 "${app[0]}/Contents/Resources/resources/$bin"
+          done
+          for bin in jing-mihomo jing-mihomo-alpha; do
+            lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/$bin"
+          done
+          codesign --verify --deep --strict "${app[0]}"
+          hdiutil verify dmg/*.dmg
+          shasum -a 256 dmg/*.dmg | tee SHA256SUMS
+      - name: Verify Windows AMD64 application and NSIS payload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location target/${{ matrix.target }}/release
+          foreach ($bin in @('jing.exe', 'jing-mihomo.exe', 'jing-mihomo-alpha.exe', 'resources/jing-service.exe', 'resources/jing-service-install.exe', 'resources/jing-service-uninstall.exe')) {
+            $stream = [IO.BinaryReader]::new([IO.File]::OpenRead((Resolve-Path $bin).Path))
+            try {
+              $stream.BaseStream.Position = 60
+              $stream.BaseStream.Position = $stream.ReadInt32()
+              if ($stream.ReadUInt32() -ne 0x4550 -or $stream.ReadUInt16() -ne 0x8664) { throw "Expected x64 PE: $bin" }
+            } finally { $stream.Dispose() }
+          }
+          Set-Location bundle
+          $installer = Get-Item nsis/*.exe
+          if ($installer.Count -ne 1) { throw 'Missing or ambiguous NSIS bundle' }
+          7z t $installer.FullName
+          if ($LASTEXITCODE) { throw 'NSIS integrity test failed' }
+          "$((Get-FileHash $installer.FullName).Hash.ToLower())  nsis/$($installer.Name)" | Tee-Object -FilePath SHA256SUMS
+      - name: Save verification evidence (not a release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: jing-desktop-checksums-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/bundle/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 5

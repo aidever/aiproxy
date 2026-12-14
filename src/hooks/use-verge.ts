@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 
 import { getVergeConfig, patchVergeConfig } from '@/services/cmds'
+import { isHeadlessWeb } from '@/services/headless-transport'
 import { mutate } from '@/services/mutate'
 import { getPreloadConfig, setPreloadConfig } from '@/services/preload'
 import {
@@ -14,6 +15,7 @@ export const useVerge = () => {
 
   const { data: verge } = useQuery({
     queryKey: ['getVergeConfig'],
+    enabled: !isHeadlessWeb(),
     queryFn: async () => {
       const config = await getVergeConfig()
       setPreloadConfig(config)

@@ -11,6 +11,7 @@ import {
 } from '@/components/base'
 import { ScrollTopButton } from '@/components/layout/scroll-top-button'
 import { ProviderButton } from '@/components/rule/provider-button'
+import { RuleAssistant } from '@/components/rule/rule-assistant'
 import RuleItem from '@/components/rule/rule-item'
 import { usePageSearch } from '@/hooks/use-page-search'
 import { useVisibility } from '@/hooks/use-visibility'
@@ -62,6 +63,7 @@ const RulesPage = () => {
       header={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <ProviderButton />
+          <RuleAssistant />
         </Box>
       }
     >

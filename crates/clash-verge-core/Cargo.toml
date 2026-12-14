@@ -1,0 +1,18 @@
+[package]
+name = "clash-verge-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+anyhow = { workspace = true }
+clash-verge-config-render = { workspace = true }
+clash-verge-runtime-bundle = { workspace = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+sha2 = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["fs", "process", "net", "io-util"] }
+uuid = { version = "1", features = ["v4"] }

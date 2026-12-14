@@ -33,6 +33,7 @@ pub async fn save_profile_file(
         "Script" => Some(AutoBackupTrigger::GlobalScript),
         _ => None,
     };
+    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
 
     // 在异步操作前获取必要元数据并释放锁
     let (rel_path, is_merge_file, is_script_file, affects_runtime) = {

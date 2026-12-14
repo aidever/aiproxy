@@ -8,7 +8,7 @@ pub struct SubscriptionLink<'a> {
 }
 
 pub fn decode_subscription_link(link: &Url) -> Option<SubscriptionLink<'_>> {
-    if !matches!(link.scheme(), "clash" | "clash-verge") {
+    if !matches!(link.scheme(), "jing" | "clash" | "clash-verge") {
         return None;
     }
 
@@ -53,6 +53,16 @@ fn decode_subscription_url(raw_url: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jing_links_share_the_subscription_parser() -> Result<(), url::ParseError> {
+        let url = Url::parse("jing://install-config?url=https%3A%2F%2Fexample.invalid%2Fsubscription")?;
+        assert_eq!(
+            decode_subscription_link(&url).map(|link| link.url.into_owned()).as_deref(),
+            Some("https://example.invalid/subscription")
+        );
+        Ok(())
+    }
 
     #[test]
     fn preserves_nested_query_separators_and_decodes_wrapped_links() -> Result<(), url::ParseError> {

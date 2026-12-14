@@ -648,6 +648,55 @@ export interface TranslationResources {
       }
     }
     rules: {
+      ai: {
+        applied: string
+        apply: string
+        configure: string
+        direct: string
+        directExample: string
+        disclosure: string
+        domain: string
+        endpoint: string
+        failed: string
+        include: string
+        insert: string
+        invalid: string
+        lines: string
+        model: string
+        name: string
+        noModel: string
+        notApplied: string
+        placeholder: string
+        planning: string
+        port: string
+        preview: string
+        priority: string
+        private: string
+        profile: string
+        prompt: string
+        range: string
+        refreshFailed: string
+        reject: string
+        rejected: string
+        rejectExample: string
+        reverted: string
+        review: string
+        revise: string
+        sensitive: string
+        sessionOnly: string
+        sharing: string
+        stale: string
+        suffix: string
+        targetExample: string
+        title: string
+        tooLong: string
+        unavailable: string
+        undo: string
+        unknown: string
+        unsupported: string
+        upstream: string
+        webSetup: string
+      }
       feedback: {
         notifications: {
           provider: {

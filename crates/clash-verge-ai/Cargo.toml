@@ -1,0 +1,20 @@
+[package]
+name = "clash-verge-ai"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+reqwest = { workspace = true, features = ["json", "rustls"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+getrandom = "0.4.4"
+specta = { workspace = true, optional = true, features = ["derive"] }
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

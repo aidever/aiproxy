@@ -1,4 +1,5 @@
 mod clash;
+pub(crate) mod ai;
 #[allow(clippy::module_inception)]
 mod config;
 pub(crate) mod dns;

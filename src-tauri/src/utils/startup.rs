@@ -11,7 +11,7 @@ const STARTUP_LOG_FILE: &str = "startup.log";
 
 pub(crate) fn report_error(error: &anyhow::Error) {
     let detail = format!("{error:#}");
-    eprintln!("[clash-verge] startup failed: {detail}");
+    eprintln!("[jing] startup failed: {detail}");
 
     let log_result = startup_log_path().and_then(|path| {
         append_error(&path, &detail).with_context(|| format!("startup log {}", path.display()))?;
@@ -19,13 +19,13 @@ pub(crate) fn report_error(error: &anyhow::Error) {
     });
     let message = match log_result {
         Ok(path) => format!(
-            "Clash Verge could not start.\n\n{detail}\n\nDiagnostic log:\n{}",
+            "Jing could not start.\n\n{detail}\n\nDiagnostic log:\n{}",
             path.display()
         ),
         Err(log_error) => {
-            eprintln!("[clash-verge] failed to write startup log: {log_error:#}");
+            eprintln!("[jing] failed to write startup log: {log_error:#}");
             format!(
-                "Clash Verge could not start.\n\n{detail}\n\nThe diagnostic log could not be written:\n{log_error:#}"
+                "Jing could not start.\n\n{detail}\n\nThe diagnostic log could not be written:\n{log_error:#}"
             )
         }
     };
@@ -44,7 +44,7 @@ fn show_error_dialog(message: &str) {
 
     gtk::MessageDialog::builder()
         .message_type(gtk::MessageType::Error)
-        .title("Clash Verge startup failed")
+        .title("Jing startup failed")
         .text(message)
         .buttons(gtk::ButtonsType::Ok)
         .build()
@@ -55,7 +55,7 @@ fn show_error_dialog(message: &str) {
 fn show_error_dialog(message: &str) {
     let _ = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("Clash Verge startup failed")
+        .set_title("Jing startup failed")
         .set_description(message)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();

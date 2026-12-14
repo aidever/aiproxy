@@ -155,6 +155,23 @@ impl CoreManager {
         }
     }
 
+    // A script or merge may rewrite or shadow a rules companion. Never activate
+    // a generated configuration other than the one approved in the preview.
+    pub(crate) async fn apply_reviewed_rules(
+        &self,
+        _update: &ConfigUpdateGuard<'_>,
+        expected: &serde_yaml_ng::Mapping,
+    ) -> Result<()> {
+        anyhow::ensure!(!handle::Handle::global().is_exiting(), "application is exiting");
+        let runtime = Config::runtime().await;
+        let transaction = DraftTransaction::begin(vec![&runtime])?;
+        Config::generate().await?;
+        anyhow::ensure!(runtime.latest_arc().config.as_ref() == Some(expected), "unexpected generated changes");
+        let outcome = self.validate_and_apply(transaction).await?;
+        anyhow::ensure!(outcome.is_valid(), "rules not applied");
+        Ok(())
+    }
+
     pub async fn use_default_config(&self, status: NoticeStatus, message: &str) -> Result<()> {
         use crate::constants::files::RUNTIME_CONFIG;
 
@@ -171,7 +188,7 @@ impl CoreManager {
         });
 
         let yaml = mihomo_yaml::serialize(clash_config)?;
-        help::save_yaml_str(&runtime_path, &yaml, Some("# Clash Verge Runtime")).await?;
+        help::save_yaml_str(&runtime_path, &yaml, Some("# Jing Runtime")).await?;
         handle::Handle::notice(status, message);
         Ok(())
     }

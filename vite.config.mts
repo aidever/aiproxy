@@ -5,13 +5,13 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import svgr from 'vite-plugin-svgr'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: 'src',
   server: { port: 3000 },
   plugins: [
     svgr(),
     react(),
-    legacy({
+    mode !== 'headless' && legacy({
       modernTargets: ['edge>=109', 'safari>=14'],
       renderLegacyChunks: false,
       // Auto-detected from the emitted bundle, dependencies included,
@@ -25,7 +25,9 @@ export default defineConfig({
     }),
   ],
   build: {
-    outDir: '../dist',
+    outDir: mode === 'headless' ? '../dist-headless' : '../dist',
+    minify: mode === 'headless' ? false : undefined,
+    rollupOptions: mode === 'headless' ? { input: path.resolve('./src/headless.html') } : undefined,
     emptyOutDir: true,
     chunkSizeWarningLimit: 4000,
   },
@@ -40,4 +42,4 @@ export default defineConfig({
   define: {
     OS_PLATFORM: `"${process.platform}"`,
   },
-})
+}))
