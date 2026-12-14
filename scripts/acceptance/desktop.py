@@ -134,4 +134,50 @@ with ThreadingHTTPServer(('127.0.0.1',0),Files) as server, sync_playwright() as 
             print('ipc:',page.evaluate('[...new Set(calls.map(c=>c[0]))]'))
             print('FAILED:',target,str(e)[:280])
             raise
+
+    # The Android entry mounts AndroidHome instead of DesktopLayout. A DOM
+    # text assertion alone is insufficient: the app may sit under a splash.
+    page.close()
+    for locale,width,scenario in [
+        ('en-US',320,'ready'), ('zh-CN',390,'ready'),
+        ('en-US',390,'error'), ('en-US',320,'pending'),
+    ]:
+        page=browser.new_page(locale=locale,is_mobile=True,has_touch=True,
+            viewport={'width':width,'height':760},
+            user_agent='Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36')
+        page.add_init_script(BRIDGE + f"\nconst scenario='{scenario}';" + '''
+          let connected = false;
+          const desktopInvoke=window.__TAURI_INTERNALS__.invoke;
+          window.__TAURI_INTERNALS__.invoke=async (name,args={}) => {
+            if (!name.startsWith('android_vpn_')) return desktopInvoke(name,args);
+            calls.push([name,args]);
+            if(name==='android_vpn_status' && scenario==='error') throw new Error('Status unavailable');
+            if(name==='android_vpn_status' && scenario==='pending') return new Promise(()=>{});
+            if (name==='android_vpn_start') connected=true;
+            if (name==='android_vpn_stop') connected=false;
+            return {state:connected?'running':'idle',profile:'direct'};
+          };
+        ''')
+        page.route('**/*',lambda route: route.continue_() if route.request.url.startswith(url+'/') else route.abort())
+        page.set_default_timeout(6000)
+        page.goto(url+'/index.html')
+        button=page.get_by_role('button',name='启动 VPN' if locale=='zh-CN' else 'Start VPN')
+        button.wait_for()
+        page.locator('#initial-loading-overlay').wait_for(state='detached')
+        assert page.evaluate("!calls.some(([name])=>name==='android_vpn_start')")
+        if scenario!='ready':
+            assert button.is_disabled()
+            if scenario=='error':
+                page.get_by_text('Status unavailable',exact=False).wait_for()
+            page.get_by_role('button',name='Proxies').tap()
+            page.get_by_text('Start the VPN to view the active configuration.').wait_for()
+            assert page.evaluate("!calls.some(([name])=>name==='android_vpn_start')")
+            print('PASS Android Web entry: no blocked navigation or implicit start:',scenario)
+            page.close()
+            continue
+        button.tap()
+        page.get_by_role('button',name='停止 VPN' if locale=='zh-CN' else 'Stop VPN').wait_for()
+        assert page.evaluate("calls.filter(([name])=>name==='android_vpn_start').length===1")
+        print('PASS Android Web entry: initial overlay gone, real tap reached IPC double:',locale)
+        page.close()
     browser.close()

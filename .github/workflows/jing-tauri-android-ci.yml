@@ -1,12 +1,12 @@
-name: Jing · Android device verification and macOS archive
+name: Jing · Android startup, consent and device routing
 on:
   push:
     branches: ['build/verify-verge-android']
 permissions:
   contents: read
 concurrency:
-  group: jing-tauri-android-validation-${{ github.ref }}
-  cancel-in-progress: true
+  group: jing-android-overlay-only-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   apk:
     if: github.repository == 'aidever/aiproxy'
@@ -176,127 +176,5 @@ jobs:
         with:
           name: jing-test-android-arm64-v8a
           path: ${{ runner.temp }}/phone/
-          if-no-files-found: error
-          retention-days: 5
-
-  macos:
-    env:
-      HUSKY: '0'
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_RELEASE_DEBUG: '0'
-      CARGO_PROFILE_RELEASE_LTO: 'false'
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-      NODE_OPTIONS: '--max-old-space-size=4096'
-      VERIFIED_APP_SHA: afd08fcd915a8c421575e46a5decf422caad5872
-    if: github.repository == 'aidever/aiproxy'
-    name: Native package / ${{ matrix.target }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          ref: afd08fcd915a8c421575e46a5decf422caad5872
-      - name: Install Go metadata reader
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: '1.25.5'
-          cache: false
-      - name: Check the frozen source and both original Mihomo sidecars before compilation
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$VERIFIED_APP_SHA"
-          go version
-          mkdir -p src-tauri/sidecar
-          pinned() {
-            url="https://github.com/MetaCubeX/mihomo/releases/download/$1/mihomo-darwin-arm64-go122-$2.gz"
-            dest="src-tauri/sidecar/$3-aarch64-apple-darwin"
-            curl --fail --show-error --location --retry 3 "$url" -o "$RUNNER_TEMP/$3.gz"
-            printf '%s  %s\n' "$4" "$RUNNER_TEMP/$3.gz" | shasum -a 256 --check
-            gzip -dc "$RUNNER_TEMP/$3.gz" > "$dest"
-            chmod 755 "$dest"
-            go version -m "$dest" > "$RUNNER_TEMP/$3-meta.txt"
-            grep -E 'vcs[.]revision=[a-f0-9]{40}' "$RUNNER_TEMP/$3-meta.txt"
-          }
-          pinned v1.19.35 v1.19.35 jing-mihomo 01db91d0727da71f1b99dec4601307e4897f36b73c36c64717865ff04f824798
-          pinned Prerelease-Alpha alpha-af0c8cd jing-mihomo-alpha 540f6a1b97b75a96b79bd0a726f0e5b25f1f9e47b01992481f64f8d466bd413f
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: .tool-versions
-          package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-        with:
-          run_install: false
-      - name: Restore the pinned upstream toolchain
-        run: |
-          rustup show active-toolchain
-          rustup target add ${{ matrix.target }}
-          rustc -vV
-          node --version
-          pnpm --version
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          prefix-key: jing-native-v1
-          shared-key: ${{ matrix.target }}
-          cache-on-failure: true
-      - name: Verify desktop and privileged helper boundaries
-        shell: bash
-        run: |
-          node scripts/verify-jing-desktop.mjs
-          rustc --edition=2024 --test src-tauri/src/core/sysopt/proxy_lease.rs -o lease-tests.exe
-          ./lease-tests.exe
-          cargo metadata --locked --no-deps --format-version 1 > desktop-metadata.json
-          cargo metadata --manifest-path vendor/jing-service/Cargo.toml --locked --no-deps --format-version 1 > service-metadata.json
-      - name: Prepare Jing resources and sidecars
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run prebuild ${{ matrix.target }}
-      - name: Build Jing Tauri app and installer (no updater assets)
-        shell: bash
-        run: |
-          set -euo pipefail
-          node -e "require('node:fs').writeFileSync('ci-no-updater.json', JSON.stringify({bundle:{createUpdaterArtifacts:false,...(process.platform==='darwin'?{macOS:{signingIdentity:'-'}}:{})}}))"
-          pnpm exec tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config ci-no-updater.json
-      - name: Verify arm64 app and disk image
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd target/${{ matrix.target }}/release/bundle
-          app=(macos/*.app)
-          test "${app[0]}" = "macos/Jing.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${app[0]}/Contents/Info.plist")" = "cn.jingproxy.verge"
-          lipo "${app[0]}/Contents/MacOS/jing" -verify_arch arm64
-          for bin in jing-service jing-service-install jing-service-uninstall; do
-            lipo "${app[0]}/Contents/Resources/resources/$bin" -verify_arch arm64
-          done
-          for bin in jing-mihomo jing-mihomo-alpha; do
-            lipo "${app[0]}/Contents/MacOS/$bin" -verify_arch arm64
-          done
-          codesign --verify --deep --strict "${app[0]}"
-          hdiutil verify dmg/*.dmg
-          # The workflow is on a QA-only branch, not the application revision.
-          # Pass the verified checkout to the frozen package script for this process only.
-          test "$(git rev-parse HEAD)" = "$VERIFIED_APP_SHA"
-          env GITHUB_SHA="$VERIFIED_APP_SHA" python3 "$GITHUB_WORKSPACE/scripts/acceptance/test_package.py" macos-arm64 dmg/*.dmg "$RUNNER_TEMP/candidate" \
-            --sidecars "${app[0]}/Contents/MacOS/jing-mihomo" "${app[0]}/Contents/MacOS/jing-mihomo-alpha"
-          cd "$RUNNER_TEMP/candidate"
-          printf '\nTest harness revision (not the application): %s\n' "$GITHUB_SHA" >> BUILD.txt
-          shasum -a 256 BUILD.txt LICENSE Jing-source-*.tar.gz *.dmg > SHA256SUMS
-          shasum -a 256 -c SHA256SUMS
-          cat SHA256SUMS
-      - name: Keep test installer and corresponding source (not a release)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: jing-test-desktop-${{ matrix.target }}
-          path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
           retention-days: 5

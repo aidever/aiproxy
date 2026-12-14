@@ -27,6 +27,7 @@ import { RuleAssistantSurface } from '@/components/rule/rule-assistant'
 import { androidVpn, type AndroidVpnStatus } from '@/services/android-vpn'
 import { mutate as runIntent } from '@/services/mutate'
 
+import { useLoadingOverlay } from './_layout/hooks/use-loading-overlay'
 import { defaultDarkTheme, defaultTheme } from './_theme'
 import AndroidProfilesPage from './android-profiles'
 import { RulesList } from './rules'
@@ -91,6 +92,9 @@ const labels = {
 }
 
 export default function AndroidHome() {
+  // Android bypasses DesktopLayout. Its theme is synchronous; even a slow
+  // or failed VPN status request must leave the first screen usable.
+  useLoadingOverlay(true)
   const text = labels[navigator.language.startsWith('zh') ? 'zh' : 'en']
   const dark = useMediaQuery('(prefers-color-scheme: dark)')
   const theme = useMemo(() => {
