@@ -15,7 +15,7 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/lib/$ABI" "$W/classes" "$W/dex"
 (
   cd native
-  GOOS=android GOARCH="$ARCH" CGO_ENABLED=1 CC="$NDK/$CC_B" go build -buildvcs=false -mod=readonly -trimpath -tags with_gvisor -buildmode=c-shared -ldflags '-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "$W/lib/$ABI/libjingvpn.so" .
+  GOOS=android GOARCH="$ARCH" CGO_ENABLED=1 CC="$NDK/$CC_B" go build -buildvcs=false -mod=readonly -trimpath -tags "with_gvisor cmfa" -buildmode=c-shared -ldflags '-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "$W/lib/$ABI/libjingvpn.so" .
 )
 rm -f "$W/lib/$ABI/libjingvpn.h"
 "$TOOLS/aapt2" compile --dir res -o "$W/res.zip"
