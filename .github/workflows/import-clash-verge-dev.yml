@@ -1,0 +1,26 @@
+name: Import exact Clash Verge Rev dev history
+on:
+  push:
+    branches: [build/import-clash-verge-dev]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Import original dev Git objects into an isolated branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/clash-verge-rev/clash-verge-rev.git refs/heads/dev:refs/remotes/upstream/dev
+          expected=ed1ec332e16afa6fbae03cda5cd821afe263abaa
+          test "$(git rev-parse refs/remotes/upstream/dev)" = "$expected"
+          git cat-file -e "$expected:package.json"
+          git cat-file -e "$expected:src-tauri/Cargo.toml"
+          test "$(git rev-list --count "$expected")" -gt 100
+          git push origin "$expected:refs/heads/upstream/clash-verge-dev"
+          test "$(git ls-remote origin refs/heads/upstream/clash-verge-dev | cut -f1)" = "$expected"
+          git log -1 --format='%H %T %s' "$expected"
+          printf 'Verified upstream history: %s commits\n' "$(git rev-list --count "$expected")"
