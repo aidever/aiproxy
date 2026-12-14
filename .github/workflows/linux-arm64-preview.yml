@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
       - name: Build native ARM64 and stage the runnable archive
         shell: bash
         run: |
@@ -18,7 +20,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add aarch64-unknown-linux-musl
-          cargo build --locked --release --target aarch64-unknown-linux-musl -p jingd
+          CC_aarch64_unknown_linux_musl=musl-gcc cargo build --locked --release --target aarch64-unknown-linux-musl -p jingd
           cargo test --locked --workspace
           name=Jing-Linux-arm64-3a2dc71
           mkdir -p "package/$name" out verify
