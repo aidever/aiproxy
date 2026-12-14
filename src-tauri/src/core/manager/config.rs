@@ -171,7 +171,7 @@ impl CoreManager {
         });
 
         let yaml = mihomo_yaml::serialize(clash_config)?;
-        help::save_yaml_str(&runtime_path, &yaml, Some("# Clash Verge Runtime")).await?;
+        help::save_yaml_str(&runtime_path, &yaml, Some("# Jing Runtime")).await?;
         handle::Handle::notice(status, message);
         Ok(())
     }

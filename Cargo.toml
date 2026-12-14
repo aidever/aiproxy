@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["vendor/jing-service"]
 members = [
   "src-tauri",
   "crates/clash-verge-draft",

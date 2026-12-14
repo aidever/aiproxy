@@ -119,7 +119,7 @@ pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
     help::save_yaml(
         &dirs::profiles_path()?,
         profiles,
-        Some("# Profiles Config for Clash Verge"),
+        Some("# Profiles Config for Jing"),
     )
     .await
 }
