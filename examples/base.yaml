@@ -1,0 +1,4 @@
+# A local-only starting point; it does not modify system proxy settings.
+proxies: []
+rules:
+  - MATCH,DIRECT

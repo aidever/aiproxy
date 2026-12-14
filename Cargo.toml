@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/rules", "crates/jingd", "vendor/clash-verge-subscription"]
+
+[workspace.dependencies]
+thiserror = "2"
+serde_yaml_ng = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

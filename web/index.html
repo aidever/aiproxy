@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>径 · 规则工作台</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h4a6 6 0 0 0 6-6V8M6 16v-4a6 6 0 0 1 6-6h4"/></svg></span><strong>径</strong><span class="separator"></span><span>规则工作台</span></div><div class="host"><span class="dot" id="dot"></span><span id="connection" role="status">连接本机中</span></div></header>
+<main>
+<section class="intro"><div class="tag">本机规则 <span>／</span> RULES</div><h1>想让流量怎么走？</h1><p>说清域名和出口。径先给你看改动，确认后才应用。</p></section>
+<section class="work"><article class="compose" aria-label="描述规则"><form id="prompt"><label for="question">你想怎么改</label><textarea id="question" rows="3" maxlength="500" placeholder="让 example.com 走 DIRECT" required></textarea><div class="compose-footer"><span id="mode">读取规则助手状态…</span><button type="submit" class="primary" id="generate" disabled>预览规则 <span aria-hidden="true">↗</span></button></div></form><div class="suggestions"><button id="example" type="button">使用示例</button><span id="available"></span></div></article>
+<aside class="info" aria-label="当前版本"><div class="tag">CURRENT</div><h2 id="revision">当前版本</h2><p>更改只作用于本机代理。不会修改系统代理、VPN 或其他设备。</p><button id="undo" type="button" disabled>撤销上次应用</button></aside></section>
+<p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+<section class="preview" id="preview" aria-labelledby="preview-title" hidden><div class="tag">待确认 · 尚未生效</div><h2 id="preview-title">规则改动</h2><p id="meaning"></p><div id="diff"></div><div class="preview-actions"><button id="cancel" type="button">丢弃预览</button><button id="apply" type="button" class="primary">应用到本机</button></div></section>
+</main>
+<footer>径 <span>·</span> 只在你确认后改变规则</footer>
+</body></html>
