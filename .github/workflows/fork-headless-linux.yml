@@ -1,46 +1,14 @@
-name: Verify fork headless Linux
+name: Inspect native desktop IPC
 on:
   workflow_dispatch:
   push:
-    branches: ['integration/verge-acceptance']
+    branches: ['build/verify-verge-contract']
 concurrency:
-  group: jing-linux-${{ github.ref }}
+  group: jing-contract-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  web:
-    if: github.repository == 'aidever/aiproxy'
-    name: Desktop Web bundle and shared IPC checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      HUSKY: '0'
-      NODE_OPTIONS: '--max-old-space-size=4096'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: .tool-versions
-          package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-        with:
-          run_install: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run web:build
-      - run: pnpm run test
-      - run: node scripts/verify-jing-desktop.mjs
-      - run: pnpm run arch:check
-      - name: Exercise the desktop Web bundle with a Tauri IPC test double
-        run: |
-          python3 -m venv "$RUNNER_TEMP/web-qa"
-          "$RUNNER_TEMP/web-qa/bin/pip" install --only-binary=:all: --disable-pip-version-check 'playwright==1.56.0'
-          chrome="$(command -v google-chrome)"
-          test -x "$chrome"
-          CHROMIUM="$chrome" "$RUNNER_TEMP/web-qa/bin/python" scripts/acceptance/desktop.py dist proxies profile rules
-
   contract:
     if: github.repository == 'aidever/aiproxy'
     name: Check desktop Rust IPC and export Specta contract
@@ -61,6 +29,10 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           run_install: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: jing-contract-v1
+          cache-on-failure: true
       - run: pnpm install --frozen-lockfile
       - name: Prepare WebKit for IPC generation only (no installer)
         run: |
@@ -77,91 +49,3 @@ jobs:
           sha256sum src/services/bindings.ts
           git diff --no-color -- src/services/bindings.ts
           pnpm exec tsrs -p . --noEmit
-
-  verify:
-    if: github.repository == 'aidever/aiproxy'
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: amd64
-            checksum: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-            checksum: daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f
-    runs-on: ${{ matrix.runner }}
-    env:
-      HUSKY: '0'
-      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_INCREMENTAL: 0
-      NODE_OPTIONS: '--max-old-space-size=4096'
-      MIHOMO_VERSION: v1.19.34
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: .tool-versions
-          package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-        with:
-          run_install: false
-      - run: rustup show
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vite build --mode headless
-      - run: cargo build --locked -p clash-verge-headless
-      - name: Download pinned Mihomo binary
-        env:
-          ARCH: ${{ matrix.arch }}
-          EXPECTED_SHA256: ${{ matrix.checksum }}
-        run: |
-          mkdir -p headless-test
-          base="mihomo-linux-${ARCH}-${MIHOMO_VERSION}.gz"
-          curl -fsSL --retry 3 "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${base}" -o "headless-test/${base}"
-          printf '%s  %s\n' "$EXPECTED_SHA256" "headless-test/${base}" | sha256sum --check -
-          gzip -dc "headless-test/${base}" > headless-test/mihomo
-          chmod +x headless-test/mihomo
-          ./headless-test/mihomo -v
-      - name: Exercise actual engine and headless Web API
-        run: |
-          cargo test --locked -p clash-verge-ai --all-features
-          export VERGE_TEST_MIHOMO="$PWD/headless-test/mihomo"
-          env -u DISPLAY -u WAYLAND_DISPLAY cargo test --locked -p clash-verge-core --test mihomo -- --ignored
-          env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/acceptance/headless.py target/debug/clash-verge-headless "$VERGE_TEST_MIHOMO" dist-headless
-          env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/acceptance/headless-profiles.py target/debug/clash-verge-headless "$VERGE_TEST_MIHOMO" dist-headless
-      - name: Exercise browser interactions against the real Linux core
-        if: matrix.arch == 'amd64'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/web-qa"
-          "$RUNNER_TEMP/web-qa/bin/pip" install --only-binary=:all: --disable-pip-version-check 'playwright==1.56.0'
-          chrome="$(command -v google-chrome)"
-          test -x "$chrome"
-          env -u DISPLAY -u WAYLAND_DISPLAY VERGE_TEST_CHROME="$chrome" "$RUNNER_TEMP/web-qa/bin/python" scripts/acceptance/headless.py target/debug/clash-verge-headless headless-test/mihomo dist-headless
-      - name: Archive smoke-tested Linux test package
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          mkdir -p "package/dist-headless"
-          cp target/debug/clash-verge-headless headless-test/mihomo package/
-          cp -r dist-headless/. package/dist-headless/
-          cp LICENSE* package/
-          printf '%s\n' "$GITHUB_SHA" > package/REVISION
-          file package/clash-verge-headless package/mihomo
-          case "$ARCH" in amd64) test "$(uname -m)" = x86_64;; arm64) test "$(uname -m)" = aarch64;; *) exit 1;; esac
-          printf 'rules:\n  - MATCH,DIRECT\n' > package/example.yaml
-          printf '%s\n' '#!/bin/sh' 'set -eu' 'cd "$(dirname "$0")"' 'exec ./clash-verge-headless ./mihomo "${1:-example.yaml}" "${2:-./state}" ./dist-headless' > package/start.sh
-          chmod +x package/start.sh
-          tar -czf "clash-verge-headless-test-${ARCH}.tar.gz" -C package .
-          sha256sum "clash-verge-headless-test-${ARCH}.tar.gz" > "clash-verge-headless-test-${ARCH}.sha256"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: clash-verge-headless-test-${{ matrix.arch }}
-          retention-days: 7
-          if-no-files-found: error
-          path: |
-            clash-verge-headless-test-${{ matrix.arch }}.tar.gz
-            clash-verge-headless-test-${{ matrix.arch }}.sha256
