@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the integrated rules workbench against a real Mihomo and local Responses fixture."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 from http.client import HTTPConnection, HTTPException
@@ -56,8 +57,14 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path != '/v1/responses' or self.headers.get('Authorization') != 'Bearer ' + self.server.key:
             return self.send_error(403)
         self.server.captures.append(self.rfile.read(int(self.headers['Content-Length'])))
+        if hasattr(self.server, 'in_flight'):
+            self.server.in_flight.set()
+            if not self.server.release.wait(12):
+                return self.send_error(504)
         answer = {'summary': 'Reject destination port', 'rules': [
             {'kind': 'DST-PORT', 'value': str(self.server.server_port), 'target': 'REJECT'}]}
+        if hasattr(self.server, 'family_plan'):
+            answer = self.server.family_plan
         self.reply({'status': 'completed', 'output': [{'type': 'message', 'role': 'assistant',
                     'content': [{'type': 'output_text', 'text': json.dumps(answer)}]}]})
 
@@ -141,6 +148,69 @@ def exercise(web, mixed, fixture, canaries):
     print('confirmation, real mixed-port allow/reject/allow, stale revision 409, rollback: PASS')
 
 
+def rule_families(web, fixture):
+    """Use all supported rule types and a named group, then restore the profile."""
+    def api(path, data=None):
+        return json.loads(request(web, '/api/' + path, data))
+
+    families = [
+        ('DOMAIN', 'work.example.org'), ('DOMAIN-SUFFIX', 'example.com'),
+        ('IP-CIDR', '192.0.2.0/24'), ('IP-CIDR6', '2001:db8::/32'), ('DST-PORT', '37492'),
+    ]
+    context = api('ai/preview', {})
+    base = {key: context[key] for key in ('profileId', 'revision')}
+    alias = 'GROUP_' + str(context['targets'].index('Manual'))
+    fixture.family_plan = {'summary': 'Use selected policy', 'rules': [
+        {'kind': kind, 'value': value, 'target': alias} for kind, value in families]}
+    try:
+        proposal = api('ai/propose', {**base, 'instruction': 'Route these test destinations via [Manual]',
+                                      'providerId': context['providers'][0]['providerId']})
+    finally:
+        del fixture.family_plan
+    require(alias.encode() in fixture.captures[-1] and b'Manual' not in fixture.captures[-1],
+            'a routing alias revealed the group name')
+    require(proposal['diff']['added'] == [f'{k},{v},Manual' for k, v in families], 'incorrect review')
+    change = api('ai/apply', {**base, 'proposalId': proposal['proposalId']})
+    rules = api('runtime/rules')['rules']
+    require([(r['payload'], r['proxy']) for r in rules[:-1]] == [(v, 'Manual') for _, v in families],
+            'rule group or payload changed in Mihomo')
+    api('ai/rollback', {**change, 'profileId': base['profileId']})
+    require(len(api('runtime/rules')['rules']) == 1, 'rollback left generated rules behind')
+    print('Named group alias and domain, suffix, IPv4, IPv6, destination port activation: PASS')
+
+
+def switch_during_preview(web, fixture):
+    """A slow remote proposal must not lock the catalog or apply to a new profile."""
+    def api(path, data=None, status=200):
+        return json.loads(request(web, '/api/' + path, data, status))
+
+    name = 'Switch during preview'
+    listing = api('profiles/import', {'name': name, 'yaml': 'rules:\n  - MATCH,REJECT\n'})
+    target = next(p['id'] for p in listing['profiles'] if p['name'] == name)
+    active = listing['activeId']
+    view = api('ai/preview', {})
+    fixture.in_flight = threading.Event()
+    fixture.release = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        stale = pool.submit(api, 'ai/propose', {
+            'profileId': view['profileId'], 'revision': view['revision'],
+            'instruction': f'Reject destination port {fixture.server_port}',
+            'providerId': view['providers'][0]['providerId'],
+        }, 409)
+        try:
+            require(fixture.in_flight.wait(4), 'model request never arrived')
+            changed = api('profiles/switch', {'expectedActiveId': active, 'id': target})
+            require(changed['activeId'] == target, 'profile switch blocked by proposal')
+            require(api('runtime/status')['core']['version'], 'Mihomo unavailable while planning')
+            require(api('runtime/rules')['rules'][-1]['proxy'] == 'REJECT', 'wrong profile active')
+        finally:
+            fixture.release.set()
+        stale.result(timeout=4)
+    api('profiles/switch', {'expectedActiveId': target, 'id': active})
+    require(api('runtime/rules')['rules'][-1]['proxy'] == 'DIRECT', 'original profile not restored')
+    print('Profile switch without waiting for the model, stale preview rejected: PASS')
+
+
 def main(server, mihomo, web_dir):
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as fixture:
         fixture.captures, fixture.hits, fixture.nonce = [], 0, secrets.token_hex()
@@ -180,6 +250,8 @@ secret: '{cookie}'
             if chrome := os.environ.get('VERGE_TEST_CHROME'):
                 from headless_browser import exercise_browser
                 exercise_browser(chrome, web, fixture.server_port, request, require)
+            rule_families(web, fixture)
+            switch_during_preview(web, fixture)
             require(original == hashlib.sha256(profile.read_bytes()).digest(), 'source profile modified')
         finally:
             proc.terminate()

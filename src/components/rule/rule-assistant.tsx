@@ -79,8 +79,18 @@ type Fault =
   | 'rules.ai.refreshFailed'
 
 export const RuleAssistant = () => {
-  const { t } = useTranslation()
   const { refreshRules } = useAppRefreshers()
+  return <RuleAssistantSurface refreshRules={refreshRules} />
+}
+
+export const RuleAssistantSurface = ({
+  refreshRules,
+  chatAvailable = true,
+}: {
+  refreshRules: () => Promise<unknown>
+  chatAvailable?: boolean
+}) => {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [context, setContext] = useState<RuleContext>()
@@ -443,7 +453,7 @@ export const RuleAssistant = () => {
             }}
           >
             {t(fault)}
-            {fault === 'rules.ai.limit' && !isWebRules() && (
+            {fault === 'rules.ai.limit' && chatAvailable && !isWebRules() && (
               <Box sx={{ mt: 1 }}>
                 <UsageLink primary />
               </Box>
@@ -484,6 +494,7 @@ export const RuleAssistant = () => {
         ) : setup ? (
           <RuleProviderSetup
             save={save}
+            chatAvailable={chatAvailable}
             pending={busy}
             active={context.providers.find((p) => p.providerId === providerId)}
             chat={{

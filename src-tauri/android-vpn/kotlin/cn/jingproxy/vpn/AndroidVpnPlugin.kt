@@ -30,6 +30,16 @@ internal class SelectArgs {
     var member: String = ""
 }
 
+@InvokeArg
+internal class ReviewedRulesArgs {
+    var profileId: String = ""
+    var epoch: String = ""
+    var sourceDigest: String = ""
+    var reviewGeneration: String = ""
+    var expected: List<String> = emptyList()
+    var next: List<String> = emptyList()
+}
+
 private val engineWorker = Executors.newSingleThreadExecutor()
 
 @TauriPlugin
@@ -177,6 +187,37 @@ class AndroidVpnPlugin(private val activity: Activity) : Plugin(activity) {
             return@execute
         }
         invoke.resolve(JSObject(data.toString(Charsets.UTF_8)))
+    }
+
+    @Command
+    fun reviewState(invoke: Invoke) = engineWorker.execute {
+        try {
+            invoke.resolve(profiles.reviewState())
+        } catch (_: Exception) {
+            invoke.reject("unavailable")
+        }
+    }
+
+    @Command
+    fun publishReview(invoke: Invoke) = activity.runOnUiThread {
+        if (profileEditInFlight || !JingVpnService.connected || JingVpnService.busy) {
+            invoke.reject("conflict")
+            return@runOnUiThread
+        }
+        profileEditInFlight = true
+        engineWorker.execute {
+            val result = runCatching { profiles.replaceReview(invoke.parseArgs(ReviewedRulesArgs::class.java)) }
+            activity.runOnUiThread {
+                profileEditInFlight = false
+                result.onSuccess { invoke.resolve(it) }.onFailure {
+                    invoke.reject(when (it) {
+                        is StaleReview -> "conflict"
+                        is ReviewRecoveryFailed -> "runtime_recovery_failed"
+                        else -> "rejected"
+                    })
+                }
+            }
+        }
     }
 
     private fun profileEditable(invoke: Invoke): Boolean {

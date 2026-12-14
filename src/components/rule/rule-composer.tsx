@@ -448,6 +448,7 @@ export const RuleReview = ({ plan }: { plan: RulePlan }) => {
 }
 
 interface SetupProps {
+  chatAvailable?: boolean
   active?: RuleContext['providers'][number]
   chat: Pick<
     ComponentProps<typeof ChatAccounts>,
@@ -467,38 +468,43 @@ export const RuleProviderSetup = ({
   save,
   active,
   chat,
+  chatAvailable = true,
 }: SetupProps) => {
   const [tab, setTab] = useState(
-    !active || active.providerId === 'chatgpt' ? 'chatgpt' : 'api',
+    chatAvailable && (!active || active.providerId === 'chatgpt')
+      ? 'chatgpt'
+      : 'api',
   )
   const { t } = useTranslation()
   const formId = useId()
   return (
     <>
       <DialogContent>
-        <Tabs
-          value={tab}
-          onChange={(_, next) => {
-            chat.onFailure(null)
-            setTab(next)
-          }}
-          variant="fullWidth"
-          aria-label={t('rules.ai.configure')}
-          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
-        >
-          <Tab
-            value="chatgpt"
-            disabled={pending}
-            label="ChatGPT"
-            sx={{ textTransform: 'none' }}
-          />
-          <Tab
-            value="api"
-            disabled={pending}
-            label="Responses API"
-            sx={{ textTransform: 'none' }}
-          />
-        </Tabs>
+        {chatAvailable && (
+          <Tabs
+            value={tab}
+            onChange={(_, next) => {
+              chat.onFailure(null)
+              setTab(next)
+            }}
+            variant="fullWidth"
+            aria-label={t('rules.ai.configure')}
+            sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+          >
+            <Tab
+              value="chatgpt"
+              disabled={pending}
+              label="ChatGPT"
+              sx={{ textTransform: 'none' }}
+            />
+            <Tab
+              value="api"
+              disabled={pending}
+              label="Responses API"
+              sx={{ textTransform: 'none' }}
+            />
+          </Tabs>
+        )}
         {tab === 'chatgpt' ? (
           <ChatAccounts
             pending={pending}

@@ -43,7 +43,7 @@ jobs:
 
   contract:
     if: github.repository == 'aidever/aiproxy'
-    name: Check desktop Rust IPC and export Specta contract
+    name: Verify desktop Rust IPC and Specta contract parity
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -71,12 +71,8 @@ jobs:
           for bin in jing-service jing-service-install jing-service-uninstall jing-mihomo jing-mihomo-alpha; do
             touch "src-tauri/sidecar/${bin}-x86_64-unknown-linux-gnu"
           done
-      - name: Export desktop API for review
-        run: |
-          pnpm gen:contract
-          sha256sum src/services/bindings.ts
-          git diff --no-color -- src/services/bindings.ts
-          pnpm exec tsrs -p . --noEmit
+      - name: Verify generated desktop IPC contract is committed
+        run: pnpm gen:contract --check
 
   verify:
     if: github.repository == 'aidever/aiproxy'
@@ -87,7 +83,7 @@ jobs:
         include:
           - runner: ubuntu-24.04
             arch: amd64
-            checksum: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
+            checksum: 0c07340a01408d033dda4088ea2a4c1e4d82aeed7b2f84f7c046e93b6ff3290c
           - runner: ubuntu-24.04-arm
             arch: arm64
             checksum: daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f
@@ -120,12 +116,18 @@ jobs:
           EXPECTED_SHA256: ${{ matrix.checksum }}
         run: |
           mkdir -p headless-test
-          base="mihomo-linux-${ARCH}-${MIHOMO_VERSION}.gz"
+          flavor="$ARCH"
+          if [ "$ARCH" = amd64 ]; then flavor=amd64-v1; fi
+          base="mihomo-linux-${flavor}-${MIHOMO_VERSION}.gz"
           curl -fsSL --retry 3 "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${base}" -o "headless-test/${base}"
           printf '%s  %s\n' "$EXPECTED_SHA256" "headless-test/${base}" | sha256sum --check -
           gzip -dc "headless-test/${base}" > headless-test/mihomo
           chmod +x headless-test/mihomo
           ./headless-test/mihomo -v
+          if [ "$ARCH" = amd64 ]; then
+            go version -m headless-test/mihomo > headless-test/core-metadata.txt
+            grep 'GOAMD64=v1$' headless-test/core-metadata.txt
+          fi
       - name: Exercise actual engine and headless Web API
         run: |
           cargo test --locked -p clash-verge-ai --all-features
@@ -156,12 +158,10 @@ jobs:
           printf '%s\n' '#!/bin/sh' 'set -eu' 'cd "$(dirname "$0")"' 'exec ./clash-verge-headless ./mihomo "${1:-example.yaml}" "${2:-./state}" ./dist-headless' > package/start.sh
           chmod +x package/start.sh
           tar -czf "clash-verge-headless-test-${ARCH}.tar.gz" -C package .
-          sha256sum "clash-verge-headless-test-${ARCH}.tar.gz" > "clash-verge-headless-test-${ARCH}.sha256"
+          python3 scripts/acceptance/test_package.py "linux-$ARCH" "clash-verge-headless-test-${ARCH}.tar.gz" "$RUNNER_TEMP/candidate"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: clash-verge-headless-test-${{ matrix.arch }}
-          retention-days: 7
+          name: jing-test-linux-${{ matrix.arch }}
+          retention-days: 5
           if-no-files-found: error
-          path: |
-            clash-verge-headless-test-${{ matrix.arch }}.tar.gz
-            clash-verge-headless-test-${{ matrix.arch }}.sha256
+          path: ${{ runner.temp }}/candidate/

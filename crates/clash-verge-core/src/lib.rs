@@ -154,10 +154,17 @@ impl MihomoHost {
         for (expected, actual) in overlay.iter().zip(runtime_rules) {
             let (kind, value, target) = parse_rule(expected).context("invalid persisted overlay")?;
             let actual_kind = normalize_kind(actual["type"].as_str().unwrap_or_default());
+            let expected_kind = normalize_kind(kind);
+            // Mihomo reports both CIDR families as IPCIDR. Accept the alias
+            // only for a valid IPv6 payload and still require exact readback.
+            let matching_kind = expected_kind == actual_kind
+                || (expected_kind == "ipcidr6"
+                    && actual_kind == "ipcidr"
+                    && value.split_once('/').is_some_and(|(ip, prefix)| {
+                        ip.parse::<std::net::Ipv6Addr>().is_ok() && prefix.parse::<u8>().is_ok_and(|p| p <= 128)
+                    }));
             ensure!(
-                normalize_kind(kind) == actual_kind
-                    && actual["payload"].as_str() == Some(value)
-                    && actual["proxy"].as_str() == Some(target),
+                matching_kind && actual["payload"].as_str() == Some(value) && actual["proxy"].as_str() == Some(target),
                 "Mihomo rule readback differs from candidate"
             );
         }

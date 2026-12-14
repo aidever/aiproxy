@@ -2,6 +2,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tauri::{Manager as _, State, plugin::PluginHandle};
 
+mod ai;
 mod profile;
 
 struct AndroidVpn(PluginHandle<tauri::Wry>);
@@ -165,6 +166,7 @@ pub fn run() {
     let vpn = tauri::plugin::Builder::<tauri::Wry, ()>::new("android-vpn")
         .setup(|app, api| {
             let handle = api.register_android_plugin("cn.jingproxy.vpn", "AndroidVpnPlugin")?;
+            app.manage(ai::AndroidAi::new(handle.clone()));
             app.manage(AndroidVpn(handle));
             Ok(())
         })
@@ -183,7 +185,12 @@ pub fn run() {
             android_vpn_activate,
             android_vpn_remove,
             android_vpn_subscribe,
-            android_vpn_refresh_subscription
+            android_vpn_refresh_subscription,
+            ai::ai_preview,
+            ai::ai_propose,
+            ai::ai_apply,
+            ai::ai_rollback,
+            ai::ai_configure_provider
         ])
         .run(tauri::generate_context!())
     {

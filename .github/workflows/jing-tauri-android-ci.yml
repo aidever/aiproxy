@@ -50,14 +50,36 @@ jobs:
           if [ ! -x "$sdkmanager" ]; then
             sdkmanager="$(find -L "$sdk/cmdline-tools" -maxdepth 4 -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
           fi
-          cmd="$(dirname "$sdkmanager")"
           "$sdkmanager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
           if [ "$TEST_EMULATOR" = 'true' ]; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install -y --no-install-recommends libpulse0
             test -c /dev/kvm
             sudo chgrp "$(id -gn)" /dev/kvm
             sudo chmod g+rw /dev/kvm
-            "$sdkmanager" --sdk_root="$sdk" 'emulator' 'platforms;android-35' 'system-images;android-35;google_apis;x86_64'
-            echo no | "$cmd/avdmanager" create avd --force --name jing-tauri-ci --package 'system-images;android-35;google_apis;x86_64'
+            "$sdkmanager" --sdk_root="$sdk" 'emulator' 'platforms;android-35' 'system-images;android-35;default;x86_64'
+            qemu="$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+            test -x "$qemu"
+            LD_LIBRARY_PATH="$sdk/emulator/lib64:$sdk/emulator/lib64/qt/lib:$sdk/emulator/lib64/gles_swiftshader" ldd "$qemu" > "$RUNNER_TEMP/qemu-dependencies.txt"
+            if grep 'not found' "$RUNNER_TEMP/qemu-dependencies.txt"; then exit 1; fi
+            "$sdk/emulator/emulator" -version
+            "$sdk/emulator/emulator" -accel-check
+            state="$RUNNER_TEMP/jing-android-state"
+            export ANDROID_USER_HOME="$state/.android"
+            export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+            export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+            export ANDROID_SDK_HOME="$state"
+            mkdir -p "$ANDROID_AVD_HOME"
+            avdmanager="$(dirname "$sdkmanager")/avdmanager"
+            printf '%s\n' no | "$avdmanager" --verbose create avd --force \
+              --name jing-tauri-ci --path "$ANDROID_AVD_HOME/jing-tauri-ci.avd" \
+              --package 'system-images;android-35;default;x86_64'
+            "$avdmanager" list avd
+            test -s "$ANDROID_AVD_HOME/jing-tauri-ci.ini"
+            test -s "$ANDROID_AVD_HOME/jing-tauri-ci.avd/config.ini"
+            "$sdk/emulator/emulator" -list-avds | grep -x jing-tauri-ci
+            printf '%s\n' "ANDROID_USER_HOME=$ANDROID_USER_HOME" "ANDROID_EMULATOR_HOME=$ANDROID_EMULATOR_HOME" \
+              "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" "ANDROID_SDK_HOME=$ANDROID_SDK_HOME" >> "$GITHUB_ENV"
           fi
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
@@ -70,6 +92,7 @@ jobs:
           ABI: ${{ matrix.abi }}
           CARGO_PROFILE_DEV_DEBUG: '0'
           JING_ANDROID_SDK_API: '36'
+          JING_RETRY_REMOTE_DOWNLOADS: '1'
           CARGO_PROFILE_DEV_INCREMENTAL: 'false'
         run: |
           set -euo pipefail
@@ -91,28 +114,14 @@ jobs:
         run: |
           set -euo pipefail
           qa/android-tauri/build-probe.sh "$RUNNER_TEMP/Probe.apk"
-          "$ANDROID_HOME/emulator/emulator" -avd jing-tauri-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/avd.log" 2>&1 &
-          pid=$!
-          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
-          timeout 330 adb wait-for-device
-          for n in $(seq 1 170); do
-            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
-            kill -0 "$pid" || { tail -100 "$RUNNER_TEMP/avd.log"; exit 1; }
-            sleep 2
-          done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          adb shell input keyevent 82
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          if ! python3 qa/android-tauri/smoke.py "$RUNNER_TEMP/out/Jing-Tauri-Android-x86_64.apk" "$RUNNER_TEMP/Probe.apk"; then
-            adb logcat -d -s JingVpn JingVpnProbe AndroidRuntime chromium | tail -180
-            tail -80 "$RUNNER_TEMP/avd.log"
-            exit 1
-          fi
+          qa/android-tauri/emulator.sh "$RUNNER_TEMP/out/Jing-Tauri-Android-x86_64.apk" "$RUNNER_TEMP/Probe.apk"
+      - name: Stage debug test APK and corresponding source
+        env:
+          ABI: ${{ matrix.abi }}
+        run: python3 scripts/acceptance/test_package.py "android-$ABI" "$RUNNER_TEMP/out/Jing-Tauri-Android-$ABI.apk" "$RUNNER_TEMP/candidate"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: jing-tauri-android-${{ matrix.abi }}
-          path: ${{ runner.temp }}/out/Jing-Tauri-Android-${{ matrix.abi }}.apk
+          name: jing-test-android-${{ matrix.abi }}
+          path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 5

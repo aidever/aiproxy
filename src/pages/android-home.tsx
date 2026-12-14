@@ -23,6 +23,7 @@ import useSWR from 'swr'
 
 import { BasePage } from '@/components/base/base-page'
 import { EnhancedCard } from '@/components/home/enhanced-card'
+import { RuleAssistantSurface } from '@/components/rule/rule-assistant'
 import { androidVpn, type AndroidVpnStatus } from '@/services/android-vpn'
 import { mutate as runIntent } from '@/services/mutate'
 
@@ -174,7 +175,18 @@ export default function AndroidHome() {
         <Box sx={{ flex: 1, minHeight: 0 }}>
           {tab === 'rules' &&
             (active && rules.data ? (
-              <RulesList title={text.rules} rules={rules.data.rules} />
+              <RulesList
+                title={text.rules}
+                rules={rules.data.rules}
+                providerButton={
+                  data?.profile === 'local' && (
+                    <RuleAssistantSurface
+                      chatAvailable={false}
+                      refreshRules={rules.mutate}
+                    />
+                  )
+                }
+              />
             ) : (
               <BasePage title={text.rules}>
                 {!active ? (

@@ -2,7 +2,7 @@
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
-import os, sys, threading, re
+import os, sys, threading
 
 BRIDGE = """
 window.isTauri = true
@@ -36,6 +36,22 @@ window.__TAURI_INTERNALS__ = {
  async invoke(cmd,arg={}) {
    calls.push([cmd,arg])
    if(cmd==='plugin:event|listen') return ++serial
+   if(cmd==='ai_preview'){
+     return {profileId:profiles.current,revision:'initial',targets:['DIRECT','REJECT'],nodes:[],
+             ruleCount:0,providers:[{providerId:'default',origin:'https://fixture.invalid',model:'fixture'}]}
+   }
+   if(cmd==='ai_propose')return {
+      profileId:profiles.current,revision:'initial',proposalId:'ticket',summary:'Direct internal domain',
+      rules:[{kind:'DOMAIN',value:'work.example.org',target:'DIRECT'}],warnings:[],
+      diff:{position:'prepend',beforeCount:0,afterCount:1,added:['DOMAIN,work.example.org,DIRECT']}}
+   if(cmd==='ai_apply'){
+      values['plugin:mihomo|get_rules'].rules=[{type:'Domain',payload:'work.example.org',proxy:'DIRECT'}]
+      return {revision:'next',rollbackId:'receipt'}
+   }
+   if(cmd==='ai_rollback'){
+      values['plugin:mihomo|get_rules'].rules=[]
+      return {revision:'restored'}
+   }
    if(cmd==='patch_profiles_config'){profiles.current=arg.profiles.current; return {status:'valid'}}
    if(cmd==='import_profile'){profiles.items.push({...remote,uid:'imported',name:'Imported QA',url:arg.url});return null}
    if(cmd==='switch_proxy_node'){group.now=arg.proxyName; return null}
@@ -83,7 +99,33 @@ with ThreadingHTTPServer(('127.0.0.1',0),Files) as server, sync_playwright() as 
                 node.click()
                 page.wait_for_function("calls.some(([k,a]) => k==='switch_proxy_node' && a.proxyName==='Beta QA' && a.groupName==='Manual QA')")
             if target=='rules':
-                page.get_by_role('button',name=re.compile(r'AI',re.I)).first.wait_for()
+                def btn(text):
+                    return page.get_by_role('button',name=text,exact=True)
+                def ai_calls():
+                    return page.evaluate("calls.filter(([name])=>name.startsWith('ai_'))")
+                btn('AI rules').click()
+                text = 'Connect directly to work.example.org'
+                page.locator('textarea:not([aria-hidden])').fill(text)
+                btn('Preview changes').click()
+                page.get_by_role('heading',name='Review changes',exact=True).wait_for()
+                page.locator('details > summary').click()
+                assert page.locator('details pre').inner_text() == '+ DOMAIN,work.example.org,DIRECT'
+                commands = ai_calls()
+                assert commands[0] == ['ai_preview',{'request':{}}]
+                request = commands[1][1]['request']
+                profile = request['profileId']
+                assert commands[1:] == [['ai_propose', {'request': {
+                    'instruction': text, 'revision':'initial','profileId':profile,
+                    'providerId':'default', 'includeEndpoints':False}}]]
+                btn('Apply changes (+1)').click()
+                btn('Undo').wait_for()
+                assert ai_calls()[2:] == [['ai_apply',{'request':{
+                    'profileId':profile,'revision':'initial','proposalId':'ticket'}}]]
+                btn('Undo').click()
+                page.get_by_text('Previous rules restored',exact=True).wait_for()
+                assert ai_calls()[3:] == [['ai_rollback',{'request':{
+                    'profileId':profile,'revision':'next','rollbackId':'receipt'}}]]
+                print('PASS desktop IPC test double: preview, exact review, explicit apply, rollback')
             if errors: raise RuntimeError(errors[:3])
             print('PASS chromium desktop Web bundle + IPC test double:',target)
         except Exception as e:

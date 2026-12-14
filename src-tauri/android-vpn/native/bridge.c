@@ -64,3 +64,11 @@ JNIEXPORT jint JNICALL Java_cn_jingproxy_vpn_JingVpnService_engineSelect(JNIEnv 
     (*env)->ReleaseByteArrayElements(env, data, value, JNI_ABORT);
     return result;
 }
+
+JNIEXPORT jint JNICALL Java_cn_jingproxy_vpn_JingVpnService_engineReplaceReviewedRules(JNIEnv *env, jclass cls, jbyteArray data) {
+    jbyte *value = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!value) return 1;
+    jint result = jingReplaceReviewedRules((char *) value, (*env)->GetArrayLength(env, data));
+    (*env)->ReleaseByteArrayElements(env, data, value, JNI_ABORT);
+    return result;
+}

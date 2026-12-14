@@ -1,4 +1,4 @@
-use crate::Web;
+use crate::{Web, profiles::Profiles};
 use axum::{
     Json,
     extract::State,
@@ -45,6 +45,27 @@ impl Host for AiHost {
         Ok(Reverted { revision })
     }
 }
+/// The engine snapshots before the model call and again before registering
+/// the proposal. Reacquire the active runtime for each call: no profile lock
+/// or stale core handle survives across a remote model await.
+struct ProposalHost(Arc<Profiles>);
+
+impl Host for ProposalHost {
+    async fn snapshot(&self) -> Result<Snapshot, AiError> {
+        let running = self.0.runtime().await;
+        let core = running.core.as_ref().ok_or_else(AiError::unavailable)?;
+        AiHost(core.clone()).snapshot().await
+    }
+
+    async fn apply_rules(&self, _: &str, _: &str, _: &[String]) -> Result<Applied, AiError> {
+        Err(AiError::rejected())
+    }
+
+    async fn rollback(&self, _: &str, _: &str, _: &str) -> Result<Reverted, AiError> {
+        Err(AiError::rejected())
+    }
+}
+
 fn map_core(core: &ConfigService, error: &anyhow::Error) -> AiError {
     if !core.usable() {
         AiError::unavailable()
@@ -79,11 +100,7 @@ pub(crate) async fn preview(State(web): State<Web>, Json(data): Json<PreviewRequ
     respond(web.ai.preview(&AiHost(core.clone()), data).await)
 }
 pub(crate) async fn propose(State(web): State<Web>, Json(data): Json<ProposeRequest>) -> Response {
-    let running = web.profiles.runtime().await;
-    let Some(core) = &running.core else {
-        return respond::<()>(Err(AiError::unavailable()));
-    };
-    respond(web.ai.propose(&AiHost(core.clone()), data).await)
+    respond(web.ai.propose(&ProposalHost(web.profiles), data).await)
 }
 pub(crate) async fn apply(State(web): State<Web>, Json(data): Json<ApplyRequest>) -> Response {
     let running = web.profiles.runtime().await;

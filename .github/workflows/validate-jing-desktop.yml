@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: desktop-validation-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   HUSKY: '0'
   CARGO_INCREMENTAL: '0'
@@ -90,7 +90,8 @@ jobs:
           done
           codesign --verify --deep --strict "${app[0]}"
           hdiutil verify dmg/*.dmg
-          shasum -a 256 dmg/*.dmg | tee SHA256SUMS
+          python3 "$GITHUB_WORKSPACE/scripts/acceptance/test_package.py" macos-arm64 dmg/*.dmg "$RUNNER_TEMP/candidate" \
+            --sidecars "${app[0]}/Contents/MacOS/jing-mihomo" "${app[0]}/Contents/MacOS/jing-mihomo-alpha"
       - name: Verify Windows AMD64 application and NSIS payload
         if: runner.os == 'Windows'
         shell: pwsh
@@ -110,11 +111,12 @@ jobs:
           if ($installer.Count -ne 1) { throw 'Missing or ambiguous NSIS bundle' }
           7z t $installer.FullName
           if ($LASTEXITCODE) { throw 'NSIS integrity test failed' }
-          "$((Get-FileHash $installer.FullName).Hash.ToLower())  nsis/$($installer.Name)" | Tee-Object -FilePath SHA256SUMS
-      - name: Save verification evidence (not a release)
+          python "$env:GITHUB_WORKSPACE/scripts/acceptance/test_package.py" windows-amd64 $installer.FullName "$env:RUNNER_TEMP/candidate" --sidecars ../jing-mihomo.exe ../jing-mihomo-alpha.exe
+          if ($LASTEXITCODE) { throw 'Failed to stage candidate' }
+      - name: Keep test installer and corresponding source (not a release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: jing-desktop-checksums-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/bundle/SHA256SUMS
+          name: jing-test-desktop-${{ matrix.target }}
+          path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
           retention-days: 5

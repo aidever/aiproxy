@@ -100,6 +100,7 @@ func jingStart(fd C.int, home, raw *C.char, n C.int) C.int {
 		return 2
 	}
 	executor.ApplyConfig(cfg, true)
+	baseRules, subRules, ruleProviders = cfg.Rules, cfg.SubRules, cfg.RuleProviders
 	duplicated, err := syscall.Dup(int(fd))
 	if err != nil {
 		return 3
@@ -126,6 +127,7 @@ func jingStop() {
 		_ = tun.Close()
 		tun = nil
 	}
+	baseRules, subRules, ruleProviders = nil, nil, nil
 	statistic.DefaultManager.Range(func(c statistic.Tracker) bool { _ = c.Close(); return true })
 }
 

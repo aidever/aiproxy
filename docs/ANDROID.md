@@ -50,3 +50,18 @@ The pinned engine is Mihomo v1.19.17
 (`a001b1b11008ba469442e5e59b058dd032263470`, GPL-3.0). Its Android TUN pattern
 is based on MetaCubeX/ClashMetaForAndroid. See the root LICENSE and
 `src-tauri/android-vpn/native/go.mod` for the source and version pins.
+
+## AI-assisted rule changes
+
+The same rule-review dialog is available while an imported profile is active
+in the real Android VPN. Android supports an API key and a custom Responses
+endpoint, not ChatGPT OAuth. The key is held in memory. The assistant previews
+and proposes only; actual rules change only after the user's review.
+
+Approved rules are saved separately from the imported profile or downloaded
+subscription. Their revision binds the actual VPN start, profile generation,
+and reviewed rules. A process stop or profile change invalidates old approval.
+Android checks the same native proxy targets again before swapping the live
+rule list; no VPN restart or replacement of DNS or node state is required.
+New connections use the new rules. A failed persistence operation restores the
+previous live rules and a confirmed write issues a single undo receipt.

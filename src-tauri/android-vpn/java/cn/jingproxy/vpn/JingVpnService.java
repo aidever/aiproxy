@@ -9,6 +9,7 @@ import android.os.*;
 import android.util.Log;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
@@ -19,6 +20,8 @@ public final class JingVpnService extends VpnService {
     private static volatile JingVpnService outboundOwner;
     static volatile String state = "idle";
     static volatile String error;
+    static volatile String epoch;
+    static volatile String reviewGeneration;
     static volatile boolean busy = false, connected = false;
     private volatile boolean requestedStop;
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -29,6 +32,7 @@ public final class JingVpnService extends VpnService {
     private static native void stopEngine();
     static native byte[] engineSnapshot(int kind);
     static native int engineSelect(byte[] request);
+    static native int engineReplaceReviewedRules(byte[] request);
 
     public static boolean protectOutbound(int fd) {
         JingVpnService owner = outboundOwner;
@@ -71,9 +75,15 @@ public final class JingVpnService extends VpnService {
             int result = startEngine(device.getFd(), getFilesDir().getAbsolutePath(), data);
             if (result != 0) failure = result == 2 ? "invalid-profile" : "engine-start";
             if (failure != null || requestedStop) return;
+            byte[] reviewed = VpnProfiles.readReviewedRules(this);
+            if (reviewed != null && engineReplaceReviewedRules(reviewed) != 0) {
+                failure = "invalid-profile";
+                return;
+            }
+            final String nextEpoch = UUID.randomUUID().toString();
             ui.post(() -> {
                 if (dead || requestedStop) return;
-                connected = true; busy = false; state = "running";
+                epoch = nextEpoch; reviewGeneration = UUID.randomUUID().toString(); connected = true; busy = false; state = "running";
                 getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(getString(R.string.jing_vpn_connected)));
             });
             return;
@@ -114,13 +124,13 @@ public final class JingVpnService extends VpnService {
 
     private void requestStop() {
         if (requestedStop || dead) return;
-        requestedStop = true; busy = true; state = "stopping";
+        requestedStop = true; epoch = null; reviewGeneration = null; busy = true; state = "stopping";
         worker.execute(() -> { shutdownTunnel(); ui.post(() -> finishService("idle")); });
     }
 
     @Override public void onRevoke() { ui.post(this::requestStop); }
     @Override public void onDestroy() {
-        dead = true; requestedStop = true;
+        dead = true; requestedStop = true; epoch = null; reviewGeneration = null;
         connected = false; busy = false;
         if (state.equals("stopping") || state.equals("running") || state.equals("starting")) state = "idle";
         worker.execute(this::shutdownTunnel);

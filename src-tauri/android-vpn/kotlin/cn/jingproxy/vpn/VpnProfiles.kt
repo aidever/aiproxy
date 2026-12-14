@@ -10,6 +10,10 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.security.MessageDigest
+
+internal class StaleReview : IOException()
+internal class ReviewRecoveryFailed(cause: Throwable) : IOException("Rule recovery failed", cause)
 
 internal class VpnProfiles(context: Context) {
     private val root = context.filesDir
@@ -53,8 +57,11 @@ internal class VpnProfiles(context: Context) {
         if (bytes.isEmpty() || bytes.size > LIMIT || name.isBlank() || name.length > 120) {
             throw IOException("Invalid profile")
         }
-        val value = JSONObject().put("name", name).put("yaml", yaml).put("url", url)
         if (previous != null && !file.isFile) throw IOException("Unknown profile")
+        val old = if (previous == null) null else saved(previous)
+        val version = if (old != null && old.getString("yaml") == yaml) old.optString("version", "initial")
+            else UUID.randomUUID().toString()
+        val value = JSONObject().put("name", name).put("yaml", yaml).put("url", url).put("version", version)
         atomic(file, value.toString().toByteArray())
         if (previous == null) {
             try {
@@ -84,12 +91,92 @@ internal class VpnProfiles(context: Context) {
         if (!file.isFile) throw IOException("Unknown profile")
         if (active.isFile && active.readText() == id) reset()
         Files.delete(file.toPath())
+        Files.deleteIfExists(overlayFile(id).toPath())
         return manifest()
     }
 
     fun reset() {
         Files.deleteIfExists(active.toPath())
         Files.deleteIfExists(legacy.toPath())
+    }
+
+    private fun overlayFile(id: String): File {
+        if (!validId(id)) throw IOException("Invalid profile ID")
+        return File(profileDir, "$id.review")
+    }
+
+    fun reviewState(): JSObject {
+        val epoch = JingVpnService.epoch
+        val generation = JingVpnService.reviewGeneration
+        if (!JingVpnService.connected || JingVpnService.busy || epoch == null || generation == null || !active.isFile)
+            throw IOException("Activate an imported profile and start VPN first")
+        val id = active.readText()
+        val record = saved(id)
+        val source = record.getString("yaml")
+        val digest = digest(source, record.optString("version", "initial"))
+        return JSObject().put("profileId", id).put("epoch", epoch)
+            .put("reviewGeneration", generation).put("sourceDigest", digest).put("source", source)
+            .put("overlay", overlay(id, digest) ?: JSONArray())
+    }
+
+    fun replaceReview(input: ReviewedRulesArgs): JSObject {
+        val before = reviewState()
+        val id = before.getString("profileId")
+        val digest = before.getString("sourceDigest")
+        val original = before.getJSONArray("overlay").toString()
+        if (input.profileId != id || input.sourceDigest != digest ||
+            input.epoch != before.getString("epoch") ||
+            input.reviewGeneration != before.getString("reviewGeneration") ||
+            JSONArray(input.expected).toString() != original) {
+            throw StaleReview()
+        }
+        if (input.next.size > 128 || input.next.any { it.length > 512 })
+            throw IOException("Invalid overlay")
+        val next = JSONArray(input.next)
+        if (next.toString().toByteArray().size > 60000) throw IOException("Rule overlay is too large")
+        val file = overlayFile(id)
+        val previous = file.takeIf { it.isFile }?.readBytes()
+        if (JingVpnService.engineReplaceReviewedRules(next.toString().toByteArray()) != 0)
+            throw IOException("Mihomo validation rejected the overlay")
+        var saved = false
+        try {
+            if (JingVpnService.epoch != input.epoch) throw StaleReview()
+            atomic(file, JSONObject().put("sourceDigest", digest).put("overlay", next).toString().toByteArray())
+            saved = true
+            if (JingVpnService.epoch != input.epoch) throw StaleReview()
+        } catch (error: Exception) {
+            val restoredDisk = runCatching {
+                if (saved) {
+                    if (previous == null) Files.deleteIfExists(file.toPath()) else atomic(file, previous)
+                }
+            }
+            val restoredLive = JingVpnService.epoch != input.epoch ||
+                JingVpnService.engineReplaceReviewedRules(original.toByteArray()) == 0
+            if (!restoredLive || restoredDisk.isFailure)
+                throw ReviewRecoveryFailed(restoredDisk.exceptionOrNull() ?: error)
+            throw error
+        }
+        val generation = UUID.randomUUID().toString()
+        JingVpnService.reviewGeneration = generation
+        return before.put("overlay", next).put("reviewGeneration", generation)
+    }
+
+    private fun overlay(id: String, digest: String): JSONArray? {
+        val file = overlayFile(id)
+        if (!file.isFile) return null
+        if (file.length() > 65536L) throw IOException("Invalid rule overlay")
+        val value = JSONObject(file.readText())
+        return if (value.getString("sourceDigest") == digest) value.getJSONArray("overlay") else null
+    }
+
+    private fun digest(source: String, version: String) = MessageDigest.getInstance("SHA-256")
+        .digest((version + "\u0000" + source).toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun reviewData(): ByteArray? {
+        if (!active.isFile) return null
+        val id = active.readText()
+        val record = saved(id)
+        return overlay(id, digest(record.getString("yaml"), record.optString("version", "initial")))?.toString()?.toByteArray()
     }
 
     private fun data(): ByteArray? {
@@ -122,5 +209,8 @@ internal class VpnProfiles(context: Context) {
 
         @JvmStatic
         fun readActive(context: Context): ByteArray? = VpnProfiles(context).data()
+
+        @JvmStatic
+        fun readReviewedRules(context: Context): ByteArray? = VpnProfiles(context).reviewData()
     }
 }

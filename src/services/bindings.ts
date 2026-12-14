@@ -134,6 +134,30 @@ export const commands = {
       'get_network_interfaces_info',
     ),
   getProfiles: () => __TAURI_INVOKE<IProfiles_Serialize>('get_profiles'),
+  aiPreview: (request: PreviewRequest) =>
+    __TAURI_INVOKE<Preview_Serialize>('ai_preview', { request }),
+  aiPropose: (request: ProposeRequest_Deserialize) =>
+    __TAURI_INVOKE<Proposal>('ai_propose', { request }),
+  aiApply: (request: ApplyRequest) =>
+    __TAURI_INVOKE<Applied>('ai_apply', { request }),
+  aiRollback: (request: RollbackRequest) =>
+    __TAURI_INVOKE<Reverted>('ai_rollback', { request }),
+  aiConfigureProvider: (request: ProviderConfig_Deserialize) =>
+    __TAURI_INVOKE<ProviderInfo_Serialize>('ai_configure_provider', {
+      request,
+    }),
+  aiChatgptAccounts: () => __TAURI_INVOKE<AccountView[]>('ai_chatgpt_accounts'),
+  aiChatgptConnect: (accountId: string | null) =>
+    __TAURI_INVOKE<Catalog>('ai_chatgpt_connect', { accountId }),
+  aiChatgptModels: (accountId: string) =>
+    __TAURI_INVOKE<Catalog>('ai_chatgpt_models', { accountId }),
+  aiChatgptSelect: (accountId: string, model: string) =>
+    __TAURI_INVOKE<ProviderInfo_Serialize>('ai_chatgpt_select', {
+      accountId,
+      model,
+    }),
+  aiChatgptDisconnect: (accountId: string) =>
+    __TAURI_INVOKE<null>('ai_chatgpt_disconnect', { accountId }),
   enhanceProfiles: () => __TAURI_INVOKE<ValidationOutcome>('enhance_profiles'),
   patchProfilesConfig: (profiles: ProfileSelection_Deserialize) =>
     __TAURI_INVOKE<ValidationOutcome>('patch_profiles_config', { profiles }),
@@ -187,9 +211,38 @@ export const commands = {
 }
 
 /* Types */
+export type AccountView = {
+  accountId: string
+  label: string
+  connected: boolean
+}
+
+export type AiError = {
+  code: string
+  message: string
+}
+
+export type Applied = {
+  revision: string
+  rollbackId: string
+}
+
+export type ApplyRequest = {
+  proposalId: string
+  profileId: string
+  revision: string
+}
+
 export type AutoProxy = {
   enable: boolean
   url: string
+}
+
+export type Catalog = {
+  accountId: string
+  label: string
+  models: Model[]
+  firstUse: boolean
 }
 
 export type ClashInfo = ClashInfo_Serialize | ClashInfo_Deserialize
@@ -254,6 +307,13 @@ export type CoreUpgradeReport = {
 export type DelayHistory = {
   time: string
   delay: number
+}
+
+export type Diff = {
+  position: string
+  beforeCount: number
+  afterCount: number
+  added: string[]
 }
 
 export type DnsOverrideOutcome =
@@ -584,6 +644,13 @@ export type JsonValue =
   | JsonValue[]
   | { [key in string]: JsonValue }
 
+export type Kind =
+  | 'DOMAIN'
+  | 'DOMAIN-SUFFIX'
+  | 'IP-CIDR'
+  | 'IP-CIDR6'
+  | 'DST-PORT'
+
 export type ListenerProbe = {
   address: string
   transports: ListenerTransport[]
@@ -604,6 +671,11 @@ export type LocalBackupFile = {
   content_length: number
 }
 
+export type Model = {
+  slug: string
+  displayName: string
+}
+
 export type NetworkInterfaceView =
   | NetworkInterfaceView_Serialize
   | NetworkInterfaceView_Deserialize
@@ -618,6 +690,12 @@ export type NetworkInterfaceView_Serialize = {
   name: string
   addr: InterfaceAddress[]
   mac_addr: string | null
+}
+
+export type Node = {
+  protocol: string
+  host: string
+  port: number
 }
 
 export type NoticeStatus =
@@ -692,6 +770,28 @@ export type PlatformVergeFields_Serialize = {
   verge_tproxy_port?: number | null
   verge_tproxy_enabled?: boolean | null
   enable_tray_speed?: boolean | null
+}
+
+export type Preview = Preview_Serialize | Preview_Deserialize
+
+export type PreviewRequest = Record<string, never>
+
+export type Preview_Deserialize = {
+  profileId: string
+  revision: string
+  targets: string[]
+  nodes: Node[]
+  ruleCount: number
+  providers: ProviderInfo_Deserialize[]
+}
+
+export type Preview_Serialize = {
+  profileId: string
+  revision: string
+  targets: string[]
+  nodes: Node[]
+  ruleCount: number
+  providers: ProviderInfo_Serialize[]
 }
 
 export type PrfExtra = {
@@ -861,6 +961,70 @@ export type ProfileUpdatePayload = {
   uid: string
 }
 
+export type Proposal = {
+  proposalId: string
+  profileId: string
+  revision: string
+  summary: string
+  rules: Rule[]
+  warnings: string[]
+  diff: Diff
+}
+
+export type ProposeRequest =
+  | ProposeRequest_Serialize
+  | ProposeRequest_Deserialize
+
+export type ProposeRequest_Deserialize = {
+  profileId: string
+  revision: string
+  instruction: string
+  includeEndpoints?: boolean
+  providerId: string
+}
+
+export type ProposeRequest_Serialize = {
+  profileId: string
+  revision: string
+  instruction: string
+  includeEndpoints: boolean
+  providerId: string
+}
+
+export type ProviderConfig =
+  | ProviderConfig_Serialize
+  | ProviderConfig_Deserialize
+
+export type ProviderConfig_Deserialize = {
+  providerId: string
+  baseUrl: string
+  model: string
+  apiKey?: string | null
+}
+
+export type ProviderConfig_Serialize = {
+  providerId: string
+  baseUrl: string
+  model: string
+  apiKey: string | null
+}
+
+export type ProviderInfo = ProviderInfo_Serialize | ProviderInfo_Deserialize
+
+export type ProviderInfo_Deserialize = {
+  providerId: string
+  model: string
+  origin: string
+  accountLabel?: string | null
+}
+
+export type ProviderInfo_Serialize = {
+  providerId: string
+  model: string
+  origin: string
+  accountLabel?: string
+}
+
 export type ProxyCapabilities = {
   udp: boolean
   xudp: boolean
@@ -1002,6 +1166,22 @@ export type ProxyViewV1_Serialize = {
   records: { [key in string]: ProxyNodeView_Serialize }
   standalone: string[]
   providers: ProxyProviderView_Serialize[]
+}
+
+export type Reverted = {
+  revision: string
+}
+
+export type RollbackRequest = {
+  rollbackId: string
+  profileId: string
+  revision: string
+}
+
+export type Rule = {
+  kind: Kind
+  value: string
+  target: string
 }
 
 export type RunStateView = RunStateView_Serialize | RunStateView_Deserialize
