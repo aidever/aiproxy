@@ -1,0 +1,79 @@
+name: Verify exact signed Jing Android x86_64 APK
+on:
+  push:
+    branches: [build/verify-tauri-android-exact-x86]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: jing-android-exact-x86-replay
+  cancel-in-progress: true
+jobs:
+  verify-traffic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: 16758156099
+          run-id: 49298429782
+          repository: aidever/aiproxy
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/exact
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify exact APK and fixture bytes; no app build
+        run: |
+          set -euo pipefail
+          printf '%s\n' '9e703da934606d678448761ab663a276251d708bddc92cbc9bef62677f6d87f5  Jing-Tauri-Android-x86_64.apk' | (cd "$RUNNER_TEMP/exact" && sha256sum -c -)
+          sha256sum -c <<'FIXTURE'
+          21da3e98933da6467a0193945753130ce1fa955a321d76ef4bd858500ca454ef  qa/android-tauri/smoke.py
+          ba4e853ae2ba784aa08723235f70f7c1014bf13bfc3ee16ec620974036df83e6  qa/android-tauri/emulator.sh
+          35297aa06836444a3d90666ac770fda1c0ef26f22f9e2f5c7ee06fe45f40352a  qa/android-tauri/build-probe.sh
+          de235d57c532a8a108f749ba0c65904068f79fed20327be52ebacb7a083f8696  qa/android-tauri/probe/Probe.java
+          ec888a434999483d9d2990808464161ba1aecd1452107621199d9d40fe982b65  qa/android-tauri/probe/AndroidManifest.xml
+          FIXTURE
+          echo 'Fixture checksum manifest: 6a15de05bfb54fa2a638010b59689f8ae88b145897348399a72d7873795c07c2'
+      - name: Prepare AOSP target and native emulator dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(find -L "$sdk/cmdline-tools" -maxdepth 4 -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
+          fi
+          "$sdkmanager" --sdk_root="$sdk" 'platform-tools' 'build-tools;35.0.0' 'emulator' 'platforms;android-35' 'system-images;android-35;default;x86_64'
+          deps="$(LD_LIBRARY_PATH="$sdk/emulator/lib64:$sdk/emulator/lib64/qt/lib:${LD_LIBRARY_PATH:-}" ldd "$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64")"
+          printf '%s\n' "$deps"
+          if grep -q 'not found' <<<"$deps"; then exit 1; fi
+          "$sdk/emulator/emulator" -version
+          "$sdk/emulator/emulator" -accel-check
+          echo no | "$(dirname "$sdkmanager")/avdmanager" create avd --force --name jing-tauri-ci --package 'system-images;android-35;default;x86_64'
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+      - name: System consent, real rule routing and restore after stopping
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/exact/Jing-Tauri-Android-x86_64.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          qa/android-tauri/build-probe.sh "$RUNNER_TEMP/Probe.apk"
+          qa/android-tauri/emulator.sh "$apk" "$RUNNER_TEMP/Probe.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-android-emulator-diagnostics
+          path: ${{ runner.temp }}/jing-emulator-*.log
+          if-no-files-found: ignore
+          retention-days: 7
