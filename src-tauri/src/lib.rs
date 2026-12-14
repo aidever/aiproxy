@@ -6,33 +6,56 @@
 // mechanical pass.
 #![allow(unreachable_pub)]
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::run;
+
+#[cfg(not(target_os = "android"))]
 mod cmd;
+#[cfg(not(target_os = "android"))]
 pub mod config;
+#[cfg(not(target_os = "android"))]
 mod constants;
+#[cfg(not(target_os = "android"))]
 mod core;
+#[cfg(not(target_os = "android"))]
 mod enhance;
+#[cfg(not(target_os = "android"))]
 mod feat;
+#[cfg(not(target_os = "android"))]
 pub mod ipc;
+#[cfg(not(target_os = "android"))]
 mod process;
+#[cfg(not(target_os = "android"))]
 pub mod utils;
 
+#[cfg(not(target_os = "android"))]
 use crate::constants::files;
+#[cfg(not(target_os = "android"))]
 use crate::{
     core::handle,
     process::AsyncHandler,
     utils::{resolve, server},
 };
+#[cfg(not(target_os = "android"))]
 use anyhow::Result;
+#[cfg(not(target_os = "android"))]
 use clash_verge_logging::{Type, logging};
+#[cfg(not(target_os = "android"))]
 use std::sync::OnceLock;
+#[cfg(not(target_os = "android"))]
 use tauri::{AppHandle, Manager as _};
 #[cfg(target_os = "macos")]
 use tauri_plugin_autostart::MacosLauncher;
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_deep_link::DeepLinkExt as _;
 
+#[cfg(not(target_os = "android"))]
 pub static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 
 /// Application initialization helper functions
+#[cfg(not(target_os = "android"))]
 mod app_init {
     use super::*;
 
@@ -136,6 +159,7 @@ mod app_init {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StartupAction {
     Continue,
@@ -143,6 +167,7 @@ enum StartupAction {
     ExitFailure,
 }
 
+#[cfg(not(target_os = "android"))]
 fn handle_singleton_startup(
     result: Result<server::SingletonDisposition>,
     report_error: impl FnOnce(&anyhow::Error),
@@ -157,6 +182,7 @@ fn handle_singleton_startup(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn run() -> std::process::ExitCode {
     #[cfg(all(target_os = "macos", not(debug_assertions), not(test)))]
     if utils::macos_launch_guard::enforce_before_initialization() == utils::macos_launch_guard::LaunchDisposition::Exit
@@ -442,6 +468,7 @@ pub fn run() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+#[cfg(not(target_os = "android"))]
 #[cfg(test)]
 mod startup_tests {
     use super::{StartupAction, handle_singleton_startup};

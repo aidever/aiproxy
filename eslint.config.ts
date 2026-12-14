@@ -262,7 +262,7 @@ export default defineConfig([
     rules: ipcBoundaryRules({ allowCommands: true }),
   },
   {
-    files: ['src/services/bindings.ts'],
+    files: ['src/services/bindings.ts', 'src/services/android-vpn.ts'],
     rules: ipcBoundaryRules({ allowCommands: true, allowInvoke: true }),
   },
   {

@@ -1,0 +1,117 @@
+name: Jing upstream Tauri Android validation
+on:
+  push:
+    branches: [build/validate-tauri-android]
+permissions:
+  contents: read
+concurrency:
+  group: jing-tauri-android-validation
+  cancel-in-progress: true
+jobs:
+  apk:
+    name: Android ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64
+            abi: arm64-v8a
+            rust: aarch64-linux-android
+          - target: x86_64
+            abi: x86_64
+            rust: x86_64-linux-android
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned Android and web dependencies
+        env:
+          GOTOOLCHAIN: go1.25.5
+          ANDROID_TARGET: ${{ matrix.rust }}
+          TEST_EMULATOR: ${{ matrix.target == 'x86_64' }}
+        run: |
+          set -euo pipefail
+          go version
+          rustup target add "$ANDROID_TARGET"
+          corepack enable
+          pnpm install --frozen-lockfile
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(find -L "$sdk/cmdline-tools" -maxdepth 4 -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
+          fi
+          cmd="$(dirname "$sdkmanager")"
+          "$sdkmanager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          if [ "$TEST_EMULATOR" = 'true' ]; then
+            test -c /dev/kvm
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+            "$sdkmanager" --sdk_root="$sdk" 'emulator' 'platforms;android-35' 'system-images;android-35;google_apis;x86_64'
+            echo no | "$cmd/avdmanager" create avd --force --name jing-tauri-ci --package 'system-images;android-35;google_apis;x86_64'
+          fi
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+      - name: Build real Tauri APK
+        env:
+          GOTOOLCHAIN: go1.25.5
+          TARGET: ${{ matrix.target }}
+          ABI: ${{ matrix.abi }}
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          JING_ANDROID_SDK_API: '36'
+          CARGO_PROFILE_DEV_INCREMENTAL: 'false'
+        run: |
+          set -euo pipefail
+          scripts/android-build.sh "$TARGET" --debug
+          mkdir -p "$RUNNER_TEMP/out"
+          for file in $(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f | sort); do
+            unzip -Z1 "$file" > "$RUNNER_TEMP/entries"
+            if grep -q "^lib/$ABI/libjingvpn.so$" "$RUNNER_TEMP/entries" && grep -q "^lib/$ABI/libapp_lib.so$" "$RUNNER_TEMP/entries"; then
+              cp "$file" "$RUNNER_TEMP/out/Jing-Tauri-Android-$ABI.apk"
+              break
+            fi
+          done
+          target="$RUNNER_TEMP/out/Jing-Tauri-Android-$ABI.apk"
+          test -s "$target"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$target"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$target" | grep "package: name='cn.jingproxy.verge'"
+      - name: Test WebView controls and actual per-app VPN routing
+        if: matrix.target == 'x86_64'
+        run: |
+          set -euo pipefail
+          qa/android-tauri/build-probe.sh "$RUNNER_TEMP/Probe.apk"
+          "$ANDROID_HOME/emulator/emulator" -avd jing-tauri-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/avd.log" 2>&1 &
+          pid=$!
+          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          timeout 330 adb wait-for-device
+          for n in $(seq 1 170); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            kill -0 "$pid" || { tail -100 "$RUNNER_TEMP/avd.log"; exit 1; }
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          if ! python3 qa/android-tauri/smoke.py "$RUNNER_TEMP/out/Jing-Tauri-Android-x86_64.apk" "$RUNNER_TEMP/Probe.apk"; then
+            adb logcat -d -s JingVpn JingVpnProbe AndroidRuntime chromium | tail -180
+            tail -80 "$RUNNER_TEMP/avd.log"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jing-tauri-android-${{ matrix.abi }}
+          path: ${{ runner.temp }}/out/Jing-Tauri-Android-${{ matrix.abi }}.apk
+          if-no-files-found: error
+          retention-days: 7

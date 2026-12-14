@@ -1,0 +1,18 @@
+{
+  "productName": "Jing",
+  "identifier": "cn.jingproxy.verge",
+  "bundle": {
+    "resources": [],
+    "externalBin": [],
+    "createUpdaterArtifacts": false,
+    "android": { "minSdkVersion": 26 }
+  },
+  "build": { "removeUnusedCommands": false },
+  "app": {
+    "windows": [{ "label": "main", "title": "Jing", "url": "index.html" }],
+    "security": {
+      "capabilities": ["android-capability"],
+      "assetProtocol": { "enable": false, "scope": [] }
+    }
+  }
+}
