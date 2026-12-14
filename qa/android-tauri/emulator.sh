@@ -18,7 +18,7 @@ df -h "$RUNNER_TEMP" "${ANDROID_AVD_HOME:-$HOME/.android}"
 connected=0
 for gpu in swiftshader off; do
     log="$RUNNER_TEMP/jing-emulator-$gpu.log"
-    "$emu" -avd jing-tauri-ci -port 5554 -no-window -noaudio -no-boot-anim \
+    "$emu" -avd jing-tauri-ci -port 5554 -memory 2048 -no-window -noaudio -no-boot-anim \
         -no-snapshot -gpu "$gpu" -feature -Vulkan -accel on -verbose >"$log" 2>&1 &
     pid=$!
     for _ in $(seq 1 90); do
@@ -54,7 +54,8 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 for suite in smoke.py smoke-ai.py; do
     if timeout 210 python3 -u "qa/android-tauri/$suite" "$1" "$2"; then continue; fi
-    adb logcat -d -s JingVpn JingVpnProbe AndroidRuntime chromium | tail -180
+    timeout 40 bash qa/android-tauri/capture.sh || true
+    timeout 8 adb logcat -d -s JingVpn JingVpnProbe AndroidRuntime chromium | tail -180
     tail -100 "$log"
     exit 1
 done

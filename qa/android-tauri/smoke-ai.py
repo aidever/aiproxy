@@ -3,15 +3,13 @@
 import concurrent.futures
 import http.server
 import json
-import re
-import subprocess
 import sys
-import time
-import urllib.request
 
-from smoke import APP, Handler, adb, open_app, probe, tap, wait_for_state
+from smoke import (
+    APP, DEVTOOLS, Handler, adb, capture_failure, click,
+    devtools_endpoint, interact, open_app, probe, tap, wait_for_state,
+)
 
-DEVTOOLS = 18787
 MOCK = 18788
 PROFILE_ID = "c2c5876d-34cf-4bc0-9ad4-f7de14afe989"
 SOURCE = "mode: rule\nrules:\n  - MATCH,DIRECT\n"
@@ -50,60 +48,6 @@ class Responses(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def devtools_endpoint():
-    for _ in range(30):
-        pid = adb("shell", "pidof", APP).strip()
-        if re.fullmatch(r"[0-9]+", pid):
-            adb("forward", f"tcp:{DEVTOOLS}", f"localabstract:webview_devtools_remote_{pid}")
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{DEVTOOLS}/json/list", timeout=2) as stream:
-                    pages = json.load(stream)
-                for page in pages:
-                    if page.get("type") == "page" and "tauri.localhost" in page.get("url", ""):
-                        return page["webSocketDebuggerUrl"]
-            except OSError:
-                pass
-        time.sleep(.5)
-    raise RuntimeError("Tauri debug WebView is unavailable")
-
-
-def interact(ws, script):
-    program = r"""
-    const [address, expression] = process.argv.slice(1);
-    const ws = new WebSocket(address);
-    setTimeout(() => process.exit(3), 8000).unref();
-    ws.addEventListener('open', () => ws.send(JSON.stringify({
-      id: 1, method: 'Runtime.evaluate',
-      params: { expression, returnByValue: true }
-    })));
-    ws.addEventListener('error', () => process.exit(2));
-    ws.addEventListener('message', event => {
-      const reply = JSON.parse(event.data);
-      if (reply.id !== 1) return;
-      if (reply.error || reply.result.exceptionDetails) process.exit(4);
-      process.stdout.write(JSON.stringify(reply.result.result.value ?? null));
-      ws.close();
-    });
-    """
-    until = time.monotonic() + 25
-    while time.monotonic() < until:
-        result = subprocess.run(["node", "-e", program, ws, script], capture_output=True, check=True, timeout=10)
-        if json.loads(result.stdout):
-            return
-        time.sleep(.3)
-    raise RuntimeError("Expected Android AI WebView control did not become available")
-
-
-def click(ws, *labels):
-    interact(ws, """(() => {
-      const labels = %s;
-      const el = [...document.querySelectorAll('button,[role=button]')].find(e =>
-        !e.disabled && e.getClientRects().length && labels.includes(e.getAttribute('aria-label') || e.textContent.trim()));
-      if (!el) return false;
-      el.click(); return true;
-    })()""" % json.dumps(labels))
-
-
 def fill(ws, selector, value):
     interact(ws, """(() => {
       const input = document.querySelector(%s);
@@ -132,16 +76,17 @@ def main(apk, probe_apk):
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         for server in servers:
             pool.submit(server.serve_forever)
+        ws = None
         try:
             open_app()
-            tap({"启动 VPN", "Start VPN"}, 45)
+            ws = devtools_endpoint()
+            click(ws, "启动 VPN", "Start VPN", timeout=45)
             try:
                 tap({"OK", "确定", "com.android.vpndialogs:id/button1", "android:id/button1"}, 5)
             except RuntimeError:
                 # A preceding VPN smoke test may already have obtained the user's consent.
                 pass
             wait_for_state(True)
-            ws = devtools_endpoint()
             click(ws, "规则", "Rules")
             click(ws, "AI 写规则", "AI rules")
             fill(ws, "input[name=endpoint]", f"http://127.0.0.1:{MOCK}/v1")
@@ -164,10 +109,14 @@ def main(apk, probe_apk):
             probe("after")
             assert adb("shell", "run-as", APP, "cat", profile_path) == record
             print("PASS: Android AI review left traffic unchanged, confirmed apply changed routing, Undo restored traffic, and source profile was untouched")
+        except Exception:
+            capture_failure(ws)
+            raise
         finally:
             adb("shell", "am", "force-stop", APP)
             adb("reverse", "--remove", f"tcp:{MOCK}")
-            adb("forward", "--remove", f"tcp:{DEVTOOLS}")
+            if ws:
+                adb("forward", "--remove", f"tcp:{DEVTOOLS}")
             for server in servers:
                 server.shutdown()
                 server.server_close()

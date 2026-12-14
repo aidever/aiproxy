@@ -1,6 +1,7 @@
 """Install custom VPN sources into the genuine Tauri Android host."""
 from pathlib import Path
 import shutil
+import os
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,9 +53,40 @@ rules = proguard.read_text()
 if keep not in rules:
     proguard.write_text(rules + keep)
 
+# buildSrc is an independent Gradle build. Its normal repositories do not
+# apply to the Kotlin DSL plugin classpath, which can resolve Kotlin jars
+# directly at Maven Central rather than through the plugin portal.
+build_src = ANDROID.parents[2] / "buildSrc"
+settings = build_src / "settings.gradle.kts"
+plugin_settings = """pluginManagement {
+    repositories {
+        gradlePluginPortal { content { includeGroupByRegex("org[.]gradle.*") } }
+        mavenCentral()
+    }
+}
+"""
+# This runner may receive 429 for Central. Only use the official Google
+# mirror if the workflow verified the pinned Kotlin POM independently.
+if os.environ.get("JING_VERIFIED_MAVEN_MIRROR") == "google":
+    mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+    plugin_settings = plugin_settings.replace("mavenCentral()", mirror + "\n        mavenCentral()")
+    for file in (build_src / "build.gradle.kts", ANDROID.parents[2] / "build.gradle.kts"):
+        body = file.read_text()
+        if mirror not in body:
+            if "mavenCentral()" not in body:
+                raise RuntimeError("Unexpected Tauri buildscript dependency repositories")
+            file.write_text(body.replace("mavenCentral()", mirror + "; mavenCentral()"))
+
+if not (build_src / "build.gradle.kts").is_file():
+    raise RuntimeError("Tauri Android template is missing the buildSrc build")
+if (build_src / "settings.gradle").exists() or (
+    settings.exists() and settings.read_text() != plugin_settings
+):
+    raise RuntimeError("Unexpected Tauri buildSrc settings; check plugin repositories")
+settings.write_text(plugin_settings)
+
 # The pinned Tauri template can lead the public stable SDK repository.
 # A CI build may explicitly choose a shipped compile/target pair instead.
-import os
 import re
 
 sdk_api = os.environ.get("JING_ANDROID_SDK_API")
