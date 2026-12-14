@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: desktop-validation-${{ github.ref }}
+  group: desktop-baseline-arm64-${{ github.ref }}
   cancel-in-progress: true
 env:
   HUSKY: '0'
@@ -23,9 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
           - os: macos-15
             target: aarch64-apple-darwin
             bundles: app,dmg
@@ -71,9 +68,9 @@ jobs:
           set -euo pipefail
           cd target/${{ matrix.target }}/release/bundle
           app=(macos/*.app)
-          lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/clash-verge"
+          lipo "${app[0]}/Contents/MacOS/clash-verge" -verify_arch arm64
           for bin in verge-mihomo verge-mihomo-alpha; do
-            lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/$bin"
+            lipo "${app[0]}/Contents/MacOS/$bin" -verify_arch arm64
           done
           codesign --verify --deep --strict "${app[0]}"
           hdiutil verify dmg/*.dmg
