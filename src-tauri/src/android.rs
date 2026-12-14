@@ -41,7 +41,7 @@ async fn android_vpn_reset(vpn: State<'_, AndroidVpn>) -> Result<Value, String> 
 
 #[tauri::mobile_entry_point]
 pub fn run() {
-    let vpn = tauri::plugin::Builder::new("android-vpn")
+    let vpn = tauri::plugin::Builder::<tauri::Wry, ()>::new("android-vpn")
         .setup(|app, api| {
             let handle = api.register_android_plugin("cn.jingproxy.vpn", "AndroidVpnPlugin")?;
             app.manage(AndroidVpn(handle));
