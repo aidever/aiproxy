@@ -32,10 +32,19 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name jing-vpn-ci --package 'system-images;android-35;google_apis;x86_64'
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          cmd="$sdk/cmdline-tools/latest/bin"
+          if [ ! -x "$cmd/sdkmanager" ]; then
+            cmd="$(find -L "$sdk/cmdline-tools" -maxdepth 4 -path '*/bin/sdkmanager' -type f -print | sort -V | tail -1)"
+            test -n "$cmd"
+            cmd="$(dirname "$cmd")"
+          fi
+          "$cmd/sdkmanager" --sdk_root="$sdk" 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'system-images;android-35;google_apis;x86_64'
+          echo no | "$cmd/avdmanager" create avd --force --name jing-vpn-ci --package 'system-images;android-35;google_apis;x86_64'
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
       - name: Compile and verify the APK and the independent traffic probe
         env:
           GOTOOLCHAIN: go1.25.5

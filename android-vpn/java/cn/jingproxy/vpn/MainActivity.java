@@ -1,6 +1,7 @@
 package cn.jingproxy.vpn;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -118,15 +119,19 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); ui.post(watch); }
     @Override protected void onPause() { ui.removeCallbacks(watch); super.onPause(); }
     @Override protected void onDestroy() { io.shutdown(); super.onDestroy(); }
+    private String rendered;
     private void refresh() {
         if (state==null) return;
+        boolean hasProfile = new File(getFilesDir(),"profile.yaml").exists();
+        String snapshot = JingVpnService.state + "|" + JingVpnService.connected + "|" + JingVpnService.busy + "|" + importing + "|" + hasProfile + "|" + feedback;
+        if (snapshot.equals(rendered)) return;
+        rendered = snapshot;
         state.setText(JingVpnService.state);
         primary.setText(JingVpnService.connected ? "停止 VPN" : "启动 VPN");
         primary.setEnabled(!JingVpnService.busy && !importing);
         primary.setAlpha(primary.isEnabled()?1f:.55f);
         choose.setEnabled(!JingVpnService.busy && !JingVpnService.connected && !importing);
         choose.setAlpha(choose.isEnabled()?1f:.55f);
-        boolean hasProfile = new File(getFilesDir(),"profile.yaml").exists();
         reset.setVisibility(hasProfile ? View.VISIBLE : View.GONE);
         reset.setEnabled(choose.isEnabled());
         reset.setAlpha(reset.isEnabled()?1f:.55f);
