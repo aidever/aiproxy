@@ -320,7 +320,7 @@ fn snapshot() -> Result<Receipt> {
     {
         let (key, value) = entry?;
         if !key.eq_ignore_ascii_case("WinHttpSettings") && !key.eq_ignore_ascii_case("SavedLegacySettings") {
-            connections.insert(key, value.bytes);
+            connections.insert(key, value.bytes.into_owned());
         }
     }
     Ok(Receipt {

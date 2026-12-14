@@ -15,7 +15,10 @@ import {
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-import { checkForUpdate as checkUpdate } from '@/services/update'
+import {
+  checkForUpdate as checkUpdate,
+  hasSignedAppUpdates,
+} from '@/services/update'
 import { version } from '@root/package.json'
 
 import { BackupViewer } from './mods/backup-viewer'
@@ -45,6 +48,7 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
   const liteModeRef = useRef<DialogRef>(null)
 
   const onCheckUpdate = async () => {
+    if (!hasSignedAppUpdates) return
     try {
       const info = await checkUpdate()
       updateLastCheckTime()
@@ -85,7 +89,7 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
       <HotkeyViewer ref={hotkeyRef} />
       <MiscViewer ref={miscRef} />
       <LayoutViewer ref={layoutRef} />
-      <UpdateViewer ref={updateRef} />
+      {hasSignedAppUpdates && <UpdateViewer ref={updateRef} />}
       <BackupViewer ref={backupRef} />
       <LiteModeViewer ref={liteModeRef} />
 
@@ -131,11 +135,13 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
         label={t('settings.components.verge.advanced.fields.openLogsDir')}
       />
 
-      <SettingItem
-        data-setting-target="settings.components.verge.advanced.fields.checkUpdates"
-        onClick={onCheckUpdate}
-        label={t('settings.components.verge.advanced.fields.checkUpdates')}
-      />
+      {hasSignedAppUpdates && (
+        <SettingItem
+          data-setting-target="settings.components.verge.advanced.fields.checkUpdates"
+          onClick={onCheckUpdate}
+          label={t('settings.components.verge.advanced.fields.checkUpdates')}
+        />
+      )}
 
       <SettingItem
         data-setting-target="settings.components.verge.advanced.fields.openDevTools"

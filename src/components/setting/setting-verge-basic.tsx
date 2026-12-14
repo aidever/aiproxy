@@ -1,3 +1,4 @@
+import { hasSignedAppUpdates } from '@/services/update'
 import { ContentCopyRounded } from '@mui/icons-material'
 import { Button, Input, MenuItem, Select } from '@mui/material'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -98,7 +99,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
       <HotkeyViewer ref={hotkeyRef} />
       <MiscViewer ref={miscRef} />
       <LayoutViewer ref={layoutRef} />
-      <UpdateViewer ref={updateRef} />
+      {hasSignedAppUpdates && <UpdateViewer ref={updateRef} />}
       <BackupViewer ref={backupRef} />
 
       <SettingItem
