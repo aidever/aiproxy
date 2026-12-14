@@ -1,3 +1,4 @@
+import { hasSignedAppUpdates } from '@/services/update'
 import {
   InfoOutlined,
   SettingsOutlined,
@@ -60,7 +61,7 @@ export const SystemInfoCard = () => {
   )
 
   useEffect(() => {
-    if (!verge?.auto_check_update) return
+    if (!hasSignedAppUpdates || !verge?.auto_check_update) return
     if (readLastCheckTime() !== null) return
 
     updateLastCheckTime()
@@ -91,6 +92,7 @@ export const SystemInfoCard = () => {
   }, [isSidecarMode, installServiceAndRestartCore, mutateSystemState])
 
   const onCheckUpdate = useLockFn(async () => {
+    if (!hasSignedAppUpdates) return
     try {
       const result = await triggerCheckUpdate()
       const info = result.data
@@ -257,24 +259,28 @@ export const SystemInfoCard = () => {
           </Typography>
         </Stack>
         <Divider />
-        <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-          <Typography variant="body2" color="text.secondary">
-            {t('home.components.systemInfo.fields.lastCheckUpdate')}
-          </Typography>
-          <Typography
-            variant="body2"
-            onClick={onCheckUpdate}
-            sx={{
-              cursor: 'pointer',
-              textDecoration: 'underline',
-              fontWeight: 'medium',
-              '&:hover': { opacity: 0.7 },
-            }}
-          >
-            {lastCheckUpdateText}
-          </Typography>
-        </Stack>
-        <Divider />
+        {hasSignedAppUpdates && (
+          <>
+            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+              <Typography variant="body2" color="text.secondary">
+                {t('home.components.systemInfo.fields.lastCheckUpdate')}
+              </Typography>
+              <Typography
+                variant="body2"
+                onClick={onCheckUpdate}
+                sx={{
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  fontWeight: 'medium',
+                  '&:hover': { opacity: 0.7 },
+                }}
+              >
+                {lastCheckUpdateText}
+              </Typography>
+            </Stack>
+            <Divider />
+          </>
+        )}
         <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
           <Typography variant="body2" color="text.secondary">
             {t('home.components.systemInfo.fields.vergeVersion')}

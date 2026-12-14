@@ -304,6 +304,11 @@ impl ProxyScope {
             let slot = &mut state.owner;
             // Finish the previous setting's conditional cleanup before replacing its receipt.
             clear_owned_proxy(slot).await?;
+            // Disabling Jing releases only the last conditional receipt. Applying a fresh
+            // "direct" transaction would erase external proxies even on first startup.
+            if matches!(config, MacosProxyConfig::Disabled) {
+                return Ok(ProxyApplyOutcome::Applied);
+            }
             let mut active = crate::core::desired::load_active_owner()
                 .await?
                 .context("proxy apply requires an active owner")?;

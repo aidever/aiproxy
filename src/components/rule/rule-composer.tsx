@@ -1,5 +1,6 @@
 import {
   ArrowForwardRounded,
+  ExpandMoreRounded,
   LockOutlined,
   SettingsOutlined,
 } from '@mui/icons-material'
@@ -13,10 +14,12 @@ import {
   FormControlLabel,
   IconButton,
   MenuItem,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material'
-import { useId, useRef } from 'react'
+import { useId, useRef, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -24,6 +27,8 @@ import {
   type RuleContext,
   type RulePlan,
 } from '@/services/ai-rules'
+
+import { ChatAccounts, UsageLink } from './chat-accounts'
 
 interface ComposerProps {
   context: RuleContext
@@ -103,6 +108,10 @@ export const RuleComposer = ({
             input: { readOnly: pending },
           }}
           sx={{
+            '& textarea:not([aria-hidden])': {
+              maxHeight: 'var(--rule-draft-height, 150px)',
+              overflowY: 'auto !important',
+            },
             '& .MuiInputBase-root': {
               fontSize: 16,
               borderRadius: 2,
@@ -120,72 +129,83 @@ export const RuleComposer = ({
             justifyContent: 'space-between',
           }}
         >
-          <Typography
-            variant="body2"
-            color={length > 2000 ? 'error' : 'inherit'}
-            id={countId}
-          >
-            {length > 2000
-              ? t('rules.ai.tooLong', { excess: length - 2000 })
-              : t('rules.ai.notApplied')}
-          </Typography>
+          {groups.length > 0 && (
+            <Box
+              component="select"
+              value=""
+              aria-label={t('rules.ai.insert')}
+              disabled={pending}
+              onChange={(e) => {
+                const text = '[' + e.currentTarget.value + ']'
+                const from = inputRef.current?.selectionStart ?? draft.length
+                const to = inputRef.current?.selectionEnd ?? from
+                edit(draft.slice(0, from) + text + draft.slice(to))
+                const el = inputRef.current
+                el?.focus()
+                requestAnimationFrame(() =>
+                  el?.setSelectionRange(from + text.length, from + text.length),
+                )
+              }}
+              sx={{
+                maxWidth: '100%',
+                width: 'auto',
+                minWidth: 0,
+                maxInlineSize: 'min(70%, 14em)',
+                minHeight: 40,
+                border: 0,
+                color: (theme) =>
+                  theme.palette.mode === 'dark'
+                    ? theme.palette.primary.light
+                    : theme.palette.primary.dark,
+                bgcolor: 'transparent',
+                font: 'inherit',
+                fontSize: 14,
+                py: 1,
+                cursor: 'pointer',
+                '& option': {
+                  bgcolor: 'background.paper',
+                  color: 'text.primary',
+                },
+              }}
+            >
+              <option value="" disabled>
+                {t('rules.ai.insert')}
+              </option>
+              {groups.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Box>
+          )}
           <Typography
             variant="caption"
-            sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+            sx={{
+              flexShrink: 0,
+              fontVariantNumeric: 'tabular-nums',
+              ml: 'auto',
+            }}
           >
             {length} / 2000
           </Typography>
         </Box>
-        {groups.length > 0 && (
-          <Box
-            component="select"
-            value=""
-            aria-label={t('rules.ai.insert')}
-            disabled={pending}
-            onChange={(e) => {
-              const text = '[' + e.currentTarget.value + ']'
-              const from = inputRef.current?.selectionStart ?? draft.length
-              const to = inputRef.current?.selectionEnd ?? from
-              edit(draft.slice(0, from) + text + draft.slice(to))
-              const el = inputRef.current
-              el?.focus()
-              requestAnimationFrame(() =>
-                el?.setSelectionRange(from + text.length, from + text.length),
-              )
-            }}
-            sx={{
-              maxWidth: '100%',
-              border: 0,
-              color: 'primary.main',
-              bgcolor: 'transparent',
-              font: 'inherit',
-              fontSize: 14,
-              py: 1,
-              cursor: 'pointer',
-              '& option': {
-                bgcolor: 'background.paper',
-                color: 'text.primary',
-              },
-            }}
-          >
-            <option value="" disabled>
-              {t('rules.ai.insert')}
-            </option>
-            {groups.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </Box>
-        )}
         {!draft && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.75 }}>
             {examples.map((text) => (
               <Button
                 key={text}
                 size="small"
-                variant="outlined"
-                sx={{ borderRadius: 2, textAlign: 'start', fontWeight: 400 }}
+                variant="text"
+                color="inherit"
+                sx={{
+                  borderRadius: 2,
+                  textAlign: 'start',
+                  fontWeight: 400,
+                  px: 1.25,
+                  bgcolor: 'action.hover',
+                  justifyContent: 'flex-start',
+                  '&:hover': { bgcolor: 'action.selected' },
+                }}
                 onClick={() => {
                   edit(text)
                   inputRef.current?.focus()
@@ -252,13 +272,36 @@ export const RuleComposer = ({
             </IconButton>
           )}
         </Box>
-        <Box component="details" sx={{ mt: 1 }}>
+        {selected?.providerId === 'chatgpt' && !isWebRules() && (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1,
+              mt: 0.75,
+            }}
+          >
+            <Typography variant="body2" sx={{ flex: 1 }}>
+              {t('rules.ai.chatPlan')} · <bdi>{selected.accountLabel}</bdi>
+            </Typography>
+            <UsageLink />
+          </Box>
+        )}
+        <Box
+          component="details"
+          sx={{
+            mt: 0.5,
+            '&[open] summary svg:last-child': { transform: 'rotate(180deg)' },
+          }}
+        >
           <Box
             component="summary"
             sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}
           >
             <LockOutlined sx={{ fontSize: 16 }} />
             {includeEndpoints ? t('rules.ai.sharing') : t('rules.ai.private')}
+            <ExpandMoreRounded sx={{ fontSize: 18 }} />
           </Box>
           <Typography variant="body2" sx={{ mb: 0.5 }}>
             {t('rules.ai.disclosure', { origin: selected?.origin })}
@@ -282,6 +325,16 @@ export const RuleComposer = ({
         </Box>
       </DialogContent>
       <DialogActions>
+        <Typography
+          variant="body2"
+          sx={{ mr: 'auto', flex: '1 1 100px' }}
+          color={length > 2000 ? 'error' : 'inherit'}
+          id={countId}
+        >
+          {length > 2000
+            ? t('rules.ai.tooLong', { excess: length - 2000 })
+            : t('rules.ai.notApplied')}
+        </Typography>
         <Button
           variant="contained"
           disabled={invalid || pending || !selected}
@@ -297,6 +350,13 @@ export const RuleComposer = ({
 
 export const RuleReview = ({ plan }: { plan: RulePlan }) => {
   const { t } = useTranslation()
+  const warnings = plan.warnings
+    .filter((w) => w !== 'New rules take precedence over existing matches.')
+    .map((w) =>
+      w === 'Destination port rules affect all hosts.'
+        ? t('rules.ai.portWarning')
+        : w,
+    )
   const labels = {
     DOMAIN: t('rules.ai.domain'),
     'DOMAIN-SUFFIX': t('rules.ai.suffix'),
@@ -358,9 +418,9 @@ export const RuleReview = ({ plan }: { plan: RulePlan }) => {
           </Box>
         ))}
       </Box>
-      {plan.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <Alert severity="warning" sx={{ my: 1, whiteSpace: 'pre-line' }}>
-          {plan.warnings.join('\n')}
+          {warnings.join('\n')}
         </Alert>
       )}
       <Box component="details" sx={{ borderTop: 1, borderColor: 'divider' }}>
@@ -388,6 +448,11 @@ export const RuleReview = ({ plan }: { plan: RulePlan }) => {
 }
 
 interface SetupProps {
+  active?: RuleContext['providers'][number]
+  chat: Pick<
+    ComponentProps<typeof ChatAccounts>,
+    'changed' | 'onFailure' | 'setPending'
+  >
   pending: boolean
   save: (input: {
     providerId: string
@@ -397,79 +462,132 @@ interface SetupProps {
   }) => void
 }
 
-export const RuleProviderSetup = ({ pending, save }: SetupProps) => {
+export const RuleProviderSetup = ({
+  pending,
+  save,
+  active,
+  chat,
+}: SetupProps) => {
+  const [tab, setTab] = useState(
+    !active || active.providerId === 'chatgpt' ? 'chatgpt' : 'api',
+  )
   const { t } = useTranslation()
   const formId = useId()
   return (
     <>
       <DialogContent>
-        <Typography variant="body2" sx={{ mb: 2 }}>
-          {t('rules.ai.sessionOnly')}
-        </Typography>
-        <Box
-          component="form"
-          id={formId}
-          autoComplete="off"
-          sx={{ display: 'grid', gap: 2, pt: 0.75 }}
-          onSubmit={(e) => {
-            e.preventDefault()
-            const data = new FormData(e.currentTarget)
-            const read = (key: string) => String(data.get(key) ?? '').trim()
-            save({
-              providerId: read('id'),
-              baseUrl: read('endpoint'),
-              model: read('model'),
-              apiKey: read('key') || undefined,
-            })
+        <Tabs
+          value={tab}
+          onChange={(_, next) => {
+            chat.onFailure(null)
+            setTab(next)
           }}
+          variant="fullWidth"
+          aria-label={t('rules.ai.configure')}
+          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
         >
-          <TextField
-            label={t('rules.ai.name')}
-            name="id"
-            defaultValue="default"
-            size="small"
-            required
+          <Tab
+            value="chatgpt"
             disabled={pending}
-            slotProps={{
-              htmlInput: { pattern: '[A-Za-z0-9_\\-]{1,48}', maxLength: 48 },
-            }}
+            label="ChatGPT"
+            sx={{ textTransform: 'none' }}
           />
-          <TextField
-            label={t('rules.ai.endpoint')}
-            name="endpoint"
-            type="url"
-            placeholder="https://api.openai.com/v1"
-            size="small"
-            required
+          <Tab
+            value="api"
             disabled={pending}
+            label="Responses API"
+            sx={{ textTransform: 'none' }}
           />
-          <TextField
-            label={t('rules.ai.model')}
-            name="model"
-            size="small"
-            required
-            disabled={pending}
+        </Tabs>
+        {tab === 'chatgpt' ? (
+          <ChatAccounts
+            pending={pending}
+            activeLabel={active?.accountLabel ?? undefined}
+            {...chat}
           />
-          <TextField
-            label="API key"
-            name="key"
-            type="password"
-            size="small"
-            autoComplete="new-password"
-            disabled={pending}
-          />
-        </Box>
+        ) : (
+          <>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              {t('rules.ai.sessionOnly')}
+            </Typography>
+            <Box
+              component="form"
+              id={formId}
+              autoComplete="off"
+              sx={{ display: 'grid', gap: 2, pt: 0.75 }}
+              onSubmit={(e) => {
+                e.preventDefault()
+                const data = new FormData(e.currentTarget)
+                const read = (key: string) => String(data.get(key) ?? '').trim()
+                save({
+                  providerId: read('id'),
+                  baseUrl: read('endpoint'),
+                  model: read('model'),
+                  apiKey: read('key') || undefined,
+                })
+              }}
+            >
+              <TextField
+                label={t('rules.ai.name')}
+                name="id"
+                defaultValue={
+                  (active?.providerId !== 'chatgpt' && active?.providerId) ||
+                  'default'
+                }
+                size="small"
+                required
+                disabled={pending}
+                slotProps={{
+                  htmlInput: {
+                    pattern: '[A-Za-z0-9_\\-]{1,48}',
+                    maxLength: 48,
+                  },
+                }}
+              />
+              <TextField
+                label={t('rules.ai.endpoint')}
+                name="endpoint"
+                type="url"
+                placeholder="https://api.openai.com/v1"
+                size="small"
+                required
+                disabled={pending}
+              />
+              <TextField
+                label={t('rules.ai.model')}
+                name="model"
+                defaultValue={
+                  active?.providerId !== 'chatgpt' ? active?.model : undefined
+                }
+                size="small"
+                required
+                disabled={pending}
+              />
+              <TextField
+                label="API key"
+                name="key"
+                helperText={t('rules.ai.apiKeyHint')}
+                type="password"
+                size="small"
+                autoComplete="new-password"
+                disabled={pending}
+              />
+            </Box>
+          </>
+        )}
       </DialogContent>
-      <DialogActions>
-        <Button
-          type="submit"
-          form={formId}
-          disabled={pending}
-          variant="contained"
-        >
-          {t('shared.actions.save')}
-        </Button>
-      </DialogActions>
+      {tab === 'api' && (
+        <DialogActions>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={pending}
+            variant="contained"
+          >
+            {t('shared.actions.save')}
+          </Button>
+        </DialogActions>
+      )}
     </>
   )
 }

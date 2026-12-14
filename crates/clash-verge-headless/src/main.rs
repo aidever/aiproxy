@@ -1,4 +1,5 @@
 mod ai;
+mod profiles;
 
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -9,14 +10,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use clash_verge_core::{ConfigService, Options};
+use clash_verge_core::Options;
 use serde_json::{Value, json};
 use std::{net::Ipv4Addr, path::PathBuf, sync::Arc};
 use tower_http::services::{ServeDir, ServeFile};
 
 #[derive(Clone)]
 struct Web {
-    core: Arc<ConfigService>,
+    profiles: Arc<profiles::Profiles>,
     authority: HeaderValue,
     origin: HeaderValue,
     ai: Arc<clash_verge_ai::Engine>,
@@ -58,14 +59,26 @@ async fn localhost_only(State(web): State<Web>, request: Request, next: Next) ->
 }
 
 async fn status(State(web): State<Web>) -> Response {
-    runtime_response(web.core.status().await)
+    let state = web.profiles.runtime().await;
+    let Some(core) = &state.core else {
+        return no_core();
+    };
+    runtime_response(core.status().await)
 }
 async fn rules(State(web): State<Web>) -> Response {
-    runtime_response(web.core.runtime_view("rules").await)
+    let state = web.profiles.runtime().await;
+    let Some(core) = &state.core else {
+        return no_core();
+    };
+    runtime_response(core.runtime_view("rules").await)
 }
 
 async fn selectors(State(web): State<Web>) -> Response {
-    runtime_response(web.core.selectors().await)
+    let state = web.profiles.runtime().await;
+    let Some(core) = &state.core else {
+        return no_core();
+    };
+    runtime_response(core.selectors().await)
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -76,8 +89,11 @@ struct PickNode {
     node: String,
 }
 async fn select_proxy(State(web): State<Web>, Json(select): Json<PickNode>) -> Response {
-    match web
-        .core
+    let state = web.profiles.runtime().await;
+    let Some(core) = &state.core else {
+        return no_core();
+    };
+    match core
         .select_proxy(&select.profile_id, &select.revision, &select.group, &select.node)
         .await
     {
@@ -91,6 +107,13 @@ async fn select_proxy(State(web): State<Web>, Json(select): Json<PickNode>) -> R
             "The selected node is unavailable or its state could not be confirmed",
         ),
     }
+}
+fn no_core() -> Response {
+    json_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "core_unavailable",
+        "The active core cannot be confirmed",
+    )
 }
 fn runtime_response(result: Result<Value>) -> Response {
     match result {
@@ -171,23 +194,28 @@ async fn main() -> Result<()> {
         let _reservation = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
             .context("core loopback port is already occupied")?;
     }
-    let core = ConfigService::start(Options {
-        mihomo: cli.mihomo,
-        profile: cli.profile,
-        state: cli.state,
-        control_port: cli.control_port,
-        mixed_port: cli.mixed_port,
-    })
-    .await?;
+    let profiles = Arc::new(
+        profiles::Profiles::open(Options {
+            mihomo: cli.mihomo,
+            profile: cli.profile,
+            state: cli.state,
+            control_port: cli.control_port,
+            mixed_port: cli.mixed_port,
+        })
+        .await?,
+    );
     let authority = format!("127.0.0.1:{}", cli.web_port);
     let origin = format!("http://{authority}");
     let web = Web {
-        core,
+        profiles,
         authority: authority.parse()?,
         origin: origin.parse()?,
         ai: Arc::new(clash_verge_ai::Engine::from_env()),
     };
     let app = Router::new()
+        .route("/api/profiles", get(profiles::list))
+        .route("/api/profiles/import", post(profiles::import))
+        .route("/api/profiles/switch", post(profiles::switch))
         .route("/api/runtime/status", get(status))
         .route("/api/runtime/rules", get(rules))
         .route("/api/runtime/selectors", get(selectors))
@@ -199,6 +227,7 @@ async fn main() -> Result<()> {
         .route("/api/{*tail}", axum::routing::any(unavailable_route))
         .route_service("/", ServeFile::new(index.clone()))
         .route_service("/rules", ServeFile::new(index.clone()))
+        .route_service("/profile", ServeFile::new(index.clone()))
         .route_service("/proxies", ServeFile::new(index))
         .fallback_service(ServeDir::new(cli.web))
         .with_state(web.clone())

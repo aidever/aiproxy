@@ -3,6 +3,8 @@
 mod error;
 mod provider;
 mod rules;
+#[cfg(feature = "siwc")]
+pub mod siwc;
 mod types;
 
 pub use error::AiError;
@@ -12,7 +14,10 @@ use provider::{ApiProvider, Provider};
 use rules::Plan;
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -22,7 +27,8 @@ type Providers = BTreeMap<String, Arc<dyn Provider>>;
 #[derive(Default)]
 pub struct Engine {
     providers: Mutex<Providers>,
-    pending: Mutex<HashMap<String, (Instant, Proposal)>>,
+    generation: AtomicUsize,
+    pending: Mutex<HashMap<String, (Instant, usize, Proposal)>>,
 }
 
 fn ticket() -> Result<String, AiError> {
@@ -32,6 +38,11 @@ fn ticket() -> Result<String, AiError> {
 }
 
 impl Engine {
+    // A provider ID is reusable across logins. A pending review must not be.
+    pub fn invalidate_reviews(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
     pub fn from_env() -> Self {
         let engine = Self::default();
         if let (Ok(model), Ok(api_key)) = (std::env::var("VERGE_AI_MODEL"), std::env::var("VERGE_AI_API_KEY")) {
@@ -54,6 +65,8 @@ impl Engine {
         let provider = ApiProvider::configure(config, previous.map(Arc::as_ref))?;
         let info = provider.info();
         providers.insert(info.provider_id.clone(), Arc::new(provider));
+        self.invalidate_reviews();
+        drop(providers);
         Ok(info)
     }
 
@@ -71,6 +84,7 @@ impl Engine {
     }
 
     pub async fn propose(&self, host: &impl Host, request: ProposeRequest) -> Result<Proposal, AiError> {
+        let generation = self.generation.load(Ordering::SeqCst);
         let provider = self
             .providers
             .lock()
@@ -106,16 +120,23 @@ impl Engine {
             diff,
         };
         let mut pending = self.pending.lock().map_err(|_| AiError::unavailable())?;
-        pending.retain(|_, (at, _)| at.elapsed() < TTL);
+        if generation != self.generation.load(Ordering::SeqCst) {
+            return Err(AiError::conflict());
+        }
+        pending.retain(|_, (at, epoch, _)| *epoch == generation && at.elapsed() < TTL);
         if pending.len() >= 64 {
             return Err(AiError::unavailable());
         }
-        pending.insert(proposal.proposal_id.clone(), (Instant::now(), proposal.clone()));
+        pending.insert(
+            proposal.proposal_id.clone(),
+            (Instant::now(), generation, proposal.clone()),
+        );
+        drop(pending);
         Ok(proposal)
     }
 
     pub async fn apply(&self, host: &impl Host, request: ApplyRequest) -> Result<Applied, AiError> {
-        let (at, proposal) = self
+        let (at, generation, proposal) = self
             .pending
             .lock()
             .map_err(|_| AiError::unavailable())?
@@ -126,7 +147,9 @@ impl Engine {
         }
         let current = host.snapshot().await?;
         current.check(&proposal.profile_id, &proposal.revision)?;
-        if current.diff(&proposal.rules)?.added != proposal.diff.added {
+        if current.diff(&proposal.rules)?.added != proposal.diff.added
+            || generation != self.generation.load(Ordering::SeqCst)
+        {
             return Err(AiError::conflict());
         }
         host.apply_rules(&proposal.profile_id, &proposal.revision, &proposal.diff.added)

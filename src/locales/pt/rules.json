@@ -82,7 +82,7 @@
   "ai": {
     "title": "AI rules",
     "prompt": "Describe how to route traffic",
-    "placeholder": "For example, connect directly to company.example.com.",
+    "placeholder": "For example, use a direct connection for work.example.org.",
     "notApplied": "Review before applying.",
     "tooLong": "Remove {{excess}} characters.",
     "directExample": "Connect directly to example.com and its subdomains",
@@ -126,6 +126,26 @@
     "applied": "Changes applied (+{{total}})",
     "reverted": "Previous rules restored",
     "insert": "Insert group",
-    "profile": "Current profile"
+    "profile": "Current profile",
+    "portWarning": "Destination port rules affect every host.",
+    "apiKeyHint": "Leave blank to reuse a key only if the ID and endpoint are unchanged.",
+    "addAccount": "Add account or workspace",
+    "manage": "Manage usage",
+    "activate": "Use selected model",
+    "disconnect": "Disconnect",
+    "chatPlan": "Using ChatGPT plan",
+    "welcome": "Eligible requests use your ChatGPT plan or credits. You can manage usage in ChatGPT settings.",
+    "gotIt": "Got it",
+    "waiting": "Complete sign-in in the system browser.",
+    "cancelled": "Sign-in cancelled or timed out. Your account did not change.",
+    "noScope": "Required permission is missing. Sign in again or use an API key.",
+    "signInAgain": "Could not verify this account. Sign in again.",
+    "limit": "ChatGPT usage limit reached.",
+    "authUnavailable": "ChatGPT sign-in unavailable. Try again or use an API key.",
+    "current": "Active",
+    "account": "ChatGPT account",
+    "choose": "Choose a model",
+    "currentCount": "Checked {{id}}: {{total}} rules now.",
+    "revoke": "We couldn’t verify the revocation. Check connected apps in ChatGPT settings."
   }
 }

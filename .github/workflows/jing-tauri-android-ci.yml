@@ -1,14 +1,15 @@
 name: Jing upstream Tauri Android validation
 on:
   push:
-    branches: [build/validate-tauri-android]
+    branches: [build/validate-tauri-android, 'integration/verge-acceptance']
 permissions:
   contents: read
 concurrency:
-  group: jing-tauri-android-validation
+  group: jing-tauri-android-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   apk:
+    if: github.repository == 'aidever/aiproxy'
     name: Android ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

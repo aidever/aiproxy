@@ -8,6 +8,7 @@ interface Revision {
 }
 
 interface Provider {
+  accountLabel?: string | null
   providerId: string
   origin: string
   model: string
@@ -167,3 +168,34 @@ export function configureRuleProvider(input: ProviderInput) {
     invoke<Provider>('ai_configure_provider', { request: input }),
   )
 }
+
+export interface ChatAccount {
+  accountId: string
+  label: string
+  connected: boolean
+}
+
+export interface ChatModels {
+  accountId: string
+  label: string
+  models: { slug: string; displayName: string }[]
+  firstUse: boolean
+}
+
+const chatOperation = <T>(
+  op: 'connect' | 'models' | 'select' | 'disconnect',
+  args: Record<string, string | null>,
+) => {
+  if (isWebRules()) throw new Error('desktop only')
+  return write('ai-chatgpt-account', () => invoke<T>(`ai_chatgpt_${op}`, args))
+}
+
+export const chatAccounts = () => invoke<ChatAccount[]>('ai_chatgpt_accounts')
+export const connectChat = (accountId: string | null) =>
+  chatOperation<ChatModels>('connect', { accountId })
+export const chatModels = (accountId: string) =>
+  chatOperation<ChatModels>('models', { accountId })
+export const selectChat = (accountId: string, model: string) =>
+  chatOperation<Provider>('select', { accountId, model })
+export const disconnectChat = (accountId: string) =>
+  chatOperation<void>('disconnect', { accountId })

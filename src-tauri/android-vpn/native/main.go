@@ -60,6 +60,15 @@ func profile(raw string) ([]byte, error) {
 			dst[k] = v
 		}
 	}
+	for _, kind := range []string{"proxy-providers", "rule-providers"} {
+		if raw, ok := src[kind]; ok {
+			providers, err := inlineProviders(kind, raw)
+			if err != nil {
+				return nil, err
+			}
+			dst[kind] = providers
+		}
+	}
 	if len(dst) == 5 {
 		return nil, errors.New("missing supported profile fields")
 	}

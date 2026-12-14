@@ -14,8 +14,12 @@ log-level: warning
 allow-lan: false
 ipv6: true
 proxies: []
+proxy-groups:
+ - name: Fixture Selector
+   type: select
+   proxies: [DIRECT, REJECT]
 rules:
- - DST-PORT,18444,REJECT
+ - DST-PORT,18444,Fixture Selector
  - MATCH,DIRECT
 """
 
@@ -41,7 +45,7 @@ def tap(names, seconds=15):
         adb("shell","uiautomator","dump","/sdcard/jing-window.xml")
         doc=ET.fromstring(adb("shell","cat","/sdcard/jing-window.xml"))
         for node in doc.iter("node"):
-            if node.attrib.get("text") not in names and node.attrib.get("resource-id") not in names:
+            if not names.intersection(node.attrib.get(key) for key in ("text", "content-desc", "resource-id")):
                 continue
             a,b,c,d=map(int,re.findall(r"[0-9]+",node.attrib["bounds"]))
             adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
@@ -106,8 +110,15 @@ def main(vpn_apk, probe_apk):
             tap({"启动 VPN", "Start VPN"}, 45)
             tap({"OK","确定","com.android.vpndialogs:id/button1","android:id/button1"})
             wait_for_state(True)
+            probe("after")
+            open_app()
+            tap({"代理", "Proxies"}, 30)
+            tap({"DIRECT", "Selector"}, 30)
+            tap({"REJECT"}, 30)
             probe("vpn")
             open_app()
+            tap({"规则", "Rules"}, 30)
+            tap({"首页", "Home"}, 30)
             tap({"停止 VPN", "Stop VPN"}, 30)
             wait_for_state(False)
             probe("after")

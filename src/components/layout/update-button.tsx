@@ -1,3 +1,4 @@
+import { hasSignedAppUpdates } from '@/services/update'
 import { Button } from '@mui/material'
 import { useRef } from 'react'
 
@@ -16,7 +17,7 @@ export const UpdateButton = (props: Props) => {
 
   const { updateInfo } = useUpdate()
 
-  if (!updateInfo?.available) return null
+  if (!hasSignedAppUpdates || !updateInfo?.available) return null
 
   return (
     <>

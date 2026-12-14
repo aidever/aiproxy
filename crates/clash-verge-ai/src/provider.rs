@@ -10,6 +10,10 @@ pub(crate) type Completion<'a> = Pin<Box<dyn Future<Output = Result<String, AiEr
 pub(crate) trait Provider: Send + Sync {
     fn info(&self) -> ProviderInfo;
     fn complete(&self, input: Value) -> Completion<'_>;
+    #[cfg(feature = "siwc")]
+    fn registration(&self) -> Option<&str> {
+        None
+    }
     fn key_for(&self, _endpoint: &Url) -> Option<String> {
         None
     }
@@ -92,6 +96,7 @@ impl ApiProvider {
             provider_id,
             model,
             origin: endpoint.origin().ascii_serialization(),
+            account_label: None,
         };
         Ok(Self {
             info,

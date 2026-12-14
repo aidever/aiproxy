@@ -14,6 +14,13 @@ pub(crate) fn sensitive(s: &str) -> bool {
         "subscription=",
         "token=",
         "token:",
+        "token ",
+        "token%3d",
+        "access_token",
+        "refresh_token",
+        "://",
+        "%3a%2f%2f",
+        "oaiat-",
         "password",
         "passwd",
         "passwd:",
@@ -177,30 +184,53 @@ impl Snapshot {
 
 impl Preview {
     pub(crate) fn input(&self, instruction: &str, send_nodes: bool) -> Result<Json, AiError> {
-        let mut text = instruction.trim().to_owned();
-        if text.is_empty() || text.chars().count() > 2000 {
+        let instruction = instruction.trim();
+        if instruction.is_empty() || instruction.chars().count() > 2000 {
             return Err(AiError::invalid());
+        }
+        if sensitive(instruction) {
+            return Err(AiError::sensitive());
+        }
+        let mut targets = vec!["DIRECT".to_owned(), "REJECT".to_owned()];
+        let mut groups: Vec<_> = self.targets.iter().enumerate().skip(2).collect();
+        groups.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
+        // Substitute once, never inside a hostname or a previously assigned alias.
+        let mut text = String::new();
+        let mut start = 0;
+        let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+        for (at, ch) in instruction.char_indices() {
+            if at < start {
+                continue;
+            }
+            let rest = &instruction[at..];
+            let mut replaced = false;
+            for (i, name) in &groups {
+                let bracketed = rest
+                    .strip_prefix('[')
+                    .and_then(|r| r.strip_prefix(name.as_str()))
+                    .is_some_and(|r| r.starts_with(']'));
+                let literal = rest.strip_prefix(name.as_str()).is_some_and(|r| {
+                    !r.chars().next().is_some_and(part) && !instruction[..at].chars().next_back().is_some_and(part)
+                });
+                if !bracketed && !literal {
+                    continue;
+                }
+                let alias = format!("GROUP_{i}");
+                text.push_str(&alias);
+                if !targets.contains(&alias) {
+                    targets.push(alias);
+                }
+                start = at + name.len() + 2 * usize::from(bracketed);
+                replaced = true;
+                break;
+            }
+            if !replaced {
+                text.push(ch);
+            }
         }
         if sensitive(&text) {
             return Err(AiError::sensitive());
         }
-        let mut targets: Vec<_> = self
-            .targets
-            .iter()
-            .enumerate()
-            .map(|(i, name)| if i < 2 { name.clone() } else { format!("GROUP_{i}") })
-            .collect();
-        let mut groups: Vec<_> = self.targets.iter().enumerate().skip(2).collect();
-        groups.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
-        for (i, name) in groups {
-            let marker = format!("[{name}]");
-            if text.contains(&marker) {
-                text = text.replace(&marker, &targets[i]);
-            } else if name.chars().count() >= 2 && text.contains(name) {
-                text = text.replace(name, &targets[i]);
-            }
-        }
-        targets.retain(|name| matches!(name.as_str(), "DIRECT" | "REJECT") || text.contains(name));
         let mut input = json!({"instruction":text, "targets":targets, "ruleCount": self.rule_count});
         if send_nodes {
             input["nodes"] = json!(self.nodes);

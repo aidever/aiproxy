@@ -35,11 +35,21 @@ const RuleItem = (props: Props) => {
   const { value, lineNo } = props
 
   return (
-    <Item sx={{ borderBottom: '1px solid var(--divider-color)' }}>
+    <Item
+      sx={{
+        borderBottom: '1px solid var(--divider-color, rgba(127,127,127,.14))',
+        '@media (max-width:480px)': { px: 1.25, py: 0.875 },
+      }}
+    >
       <Typography
         color="text.secondary"
         variant="body2"
-        sx={{ lineHeight: 2, minWidth: 30, mr: 2.25, textAlign: 'center' }}
+        sx={{
+          lineHeight: 2,
+          minWidth: { xs: 20, sm: 30 },
+          mr: { xs: 1.25, sm: 2.25 },
+          textAlign: 'center',
+        }}
       >
         {lineNo}
       </Typography>
@@ -49,22 +59,32 @@ const RuleItem = (props: Props) => {
           {value.payload || '-'}
         </Typography>
 
-        <Typography
-          component="span"
-          variant="body2"
-          color="text.secondary"
-          sx={{ mr: 3, minWidth: 120, display: 'inline-block' }}
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'baseline',
+            columnGap: { xs: 1.5, sm: 3 },
+            rowGap: 0.25,
+          }}
         >
-          {typeof value.type === 'string' ? value.type : value.type.Unknown}
-        </Typography>
+          <Typography
+            component="span"
+            variant="body2"
+            color="text.secondary"
+            sx={{ minWidth: { xs: 0, sm: 120 } }}
+          >
+            {typeof value.type === 'string' ? value.type : value.type.Unknown}
+          </Typography>
 
-        <Typography
-          component="span"
-          variant="body2"
-          color={parseColor(value.proxy)}
-        >
-          {value.proxy}
-        </Typography>
+          <Typography
+            component="span"
+            variant="body2"
+            color={parseColor(value.proxy)}
+          >
+            {value.proxy}
+          </Typography>
+        </Box>
       </Box>
     </Item>
   )

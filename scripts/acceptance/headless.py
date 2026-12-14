@@ -177,6 +177,9 @@ secret: '{cookie}'
                 except (ConnectionError, HTTPException):
                     time.sleep(.15)
             exercise(web, mixed, fixture, (password, cookie, fixture.key))
+            if chrome := os.environ.get('VERGE_TEST_CHROME'):
+                from headless_browser import exercise_browser
+                exercise_browser(chrome, web, fixture.server_port, request, require)
             require(original == hashlib.sha256(profile.read_bytes()).digest(), 'source profile modified')
         finally:
             proc.terminate()

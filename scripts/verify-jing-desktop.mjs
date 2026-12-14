@@ -104,3 +104,14 @@ assert.ok(!app('lib').includes('tauri_plugin_updater::Builder'))
 console.log(
   'Jing desktop: independent app, service, startup, core, IPC and port defaults verified',
 )
+
+// A disabled setting must drop only a receipt, not apply a new "direct" transaction.
+const serviceProxy = svc('core/proxy')
+assert.match(
+  serviceProxy,
+  /clear_owned_proxy\(slot\)\.await\?;[^{}]*if matches!\(config, MacosProxyConfig::Disabled\) \{\s*return Ok\(ProxyApplyOutcome::Applied\);/,
+)
+assert.match(
+  app('core/sysopt'),
+  /if !verge\.enable_system_proxy\.unwrap_or_default\(\) \{\s*return self\.release_proxy_locked\(&mut proxy_state\)\.await;/,
+)

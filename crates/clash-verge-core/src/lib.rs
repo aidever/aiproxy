@@ -26,6 +26,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub struct Options {
     pub mihomo: PathBuf,
     pub profile: PathBuf,
@@ -173,7 +174,7 @@ pub struct ConfigService {
     mixed_port: u16,
     mihomo: MihomoHost,
     document: Mutex<Document>,
-    _process: Child,
+    process: Mutex<Child>,
     _boot_config: NamedTempFile,
     usable: AtomicBool,
 }
@@ -263,10 +264,26 @@ impl ConfigService {
             mixed_port: options.mixed_port,
             mihomo,
             document: Mutex::new(document),
-            _process: child,
+            process: Mutex::new(child),
             _boot_config: initial,
             usable: AtomicBool::new(true),
         }))
+    }
+
+    /// Called only by the shell after it reserves exclusive runtime ownership.
+    pub async fn stop(&self) -> Result<()> {
+        self.usable.store(false, Ordering::Release);
+        self.process.lock().await.kill().await?;
+        Ok(())
+    }
+
+    pub async fn renew_revision(&self) -> Result<()> {
+        let mut guard = self.document.lock().await;
+        let mut next = guard.clone();
+        next.revision = Uuid::new_v4().to_string();
+        save_document(&self.state_path, &next)?;
+        *guard = next;
+        Ok(())
     }
 
     pub fn usable(&self) -> bool {

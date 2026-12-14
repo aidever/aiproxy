@@ -1186,8 +1186,10 @@ dependencies = [
 name = "clash-verge-ai"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "getrandom 0.4.4",
  "reqwest 0.13.5",
+ "ring",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -1252,10 +1254,16 @@ dependencies = [
  "axum",
  "clash-verge-ai",
  "clash-verge-core",
+ "clash-verge-profile",
+ "clash-verge-subscription",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
  "tokio",
  "tower-http",
+ "uuid",
 ]
 
 [[package]]

@@ -72,14 +72,30 @@ fn respond<T: Serialize>(result: Result<T, AiError>) -> Response {
     }
 }
 pub(crate) async fn preview(State(web): State<Web>, Json(data): Json<PreviewRequest>) -> Response {
-    respond(web.ai.preview(&AiHost(web.core), data).await)
+    let running = web.profiles.runtime().await;
+    let Some(core) = &running.core else {
+        return respond::<()>(Err(AiError::unavailable()));
+    };
+    respond(web.ai.preview(&AiHost(core.clone()), data).await)
 }
 pub(crate) async fn propose(State(web): State<Web>, Json(data): Json<ProposeRequest>) -> Response {
-    respond(web.ai.propose(&AiHost(web.core), data).await)
+    let running = web.profiles.runtime().await;
+    let Some(core) = &running.core else {
+        return respond::<()>(Err(AiError::unavailable()));
+    };
+    respond(web.ai.propose(&AiHost(core.clone()), data).await)
 }
 pub(crate) async fn apply(State(web): State<Web>, Json(data): Json<ApplyRequest>) -> Response {
-    respond(web.ai.apply(&AiHost(web.core), data).await)
+    let running = web.profiles.runtime().await;
+    let Some(core) = &running.core else {
+        return respond::<()>(Err(AiError::unavailable()));
+    };
+    respond(web.ai.apply(&AiHost(core.clone()), data).await)
 }
 pub(crate) async fn rollback(State(web): State<Web>, Json(data): Json<RollbackRequest>) -> Response {
-    respond(web.ai.rollback(&AiHost(web.core), data).await)
+    let running = web.profiles.runtime().await;
+    let Some(core) = &running.core else {
+        return respond::<()>(Err(AiError::unavailable()));
+    };
+    respond(web.ai.rollback(&AiHost(core.clone()), data).await)
 }

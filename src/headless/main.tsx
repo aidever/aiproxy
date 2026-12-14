@@ -2,8 +2,9 @@ import '@/assets/styles/index.scss'
 import './headless.scss'
 
 import AltRouteOutlinedIcon from '@mui/icons-material/AltRouteOutlined'
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import ForkRightOutlinedIcon from '@mui/icons-material/ForkRightOutlined'
-import { Alert, Box, Button, createTheme, FormControl, InputLabel, List, MenuItem, Paper, Select, Stack, SvgIcon, ThemeProvider } from '@mui/material'
+import { Alert, Box, Button, Chip, createTheme, FormControl, InputLabel, List, MenuItem, Paper, Select, Stack, SvgIcon, TextField, ThemeProvider } from '@mui/material'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +14,7 @@ import type { Rule } from 'tauri-plugin-mihomo-api'
 import iconDark from '@/assets/image/icon_dark.svg?react'
 import iconLight from '@/assets/image/icon_light.svg?react'
 import LogoSvg from '@/assets/image/logo.svg?react'
+import ProfilesSvg from '@/assets/image/itemicon/profiles.svg?react'
 import ProxiesSvg from '@/assets/image/itemicon/proxies.svg?react'
 import RulesSvg from '@/assets/image/itemicon/rules.svg?react'
 import { LayoutItem } from '@/components/layout/layout-item'
@@ -118,6 +120,90 @@ function HeadlessProxies() {
   </Box>
 }
 
+type Profiles = {
+  activeId: string
+  profiles: { id: string; name: string; type: 'local' | 'remote' }[]
+}
+
+function HeadlessProfiles() {
+  const { t, i18n } = useTranslation()
+  const text = (zh: string, en: string) => i18n.language.startsWith('zh') ? zh : en
+  const [state, setState] = useState<Profiles>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [file, setFile] = useState<File>()
+  useEffect(() => {
+    localWebApi<Profiles>('/api/profiles').then(setState, (e: unknown) => {
+      setError(e instanceof Error ? e.message : 'Profiles unavailable')
+    })
+  }, [])
+  async function action(run: () => Promise<Profiles>) {
+    setBusy(true)
+    setError('')
+    try {
+      setState(await run())
+      return true
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Profile change failed')
+      try { setState(await localWebApi<Profiles>('/api/profiles')) } catch { /* keep known catalog */ }
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function add() {
+    if (!name.trim() || busy || (!!file === !!url.trim())) return
+    if (file && file.size > 1024 * 1024) {
+      setError(text('文件不能超过 1 MiB。', 'The YAML file must be under 1 MiB.'))
+      return
+    }
+    if (await action(async () => localWebApi('/api/profiles/import', {
+      name,
+      ...(file ? { yaml: await file.text() } : { subscriptionUrl: url.trim() }),
+    }))) {
+      setName('')
+      setFile(undefined)
+      setUrl('')
+    }
+  }
+  return <Box sx={{ height: '100%', overflow: 'auto', p: 2 }}>
+    <h2>{t(navigationItems.profiles.label)}</h2>
+    <Stack sx={{ gap: 2, maxWidth: 780 }} aria-busy={busy}>
+      {error && <Alert severity="error">{error}</Alert>}
+      <Stack sx={{ gap: 1 }}>
+        {state?.profiles.map((entry) => <Paper key={entry.id} variant="outlined" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, p: 1.5 }}>
+          <span>{entry.id === 'initial' ? text('启动配置', 'Startup profile') : entry.name}</span>
+          {state.activeId === entry.id ? <Chip color="primary" size="small" label={text('正在使用', 'Active')} />
+            : <Button disabled={busy} onClick={() => void action(() => localWebApi('/api/profiles/switch', { id: entry.id, expectedActiveId: state.activeId }))}>
+              {text('使用此配置', 'Activate')}
+            </Button>}
+        </Paper>)}
+      </Stack>
+      <Paper variant="outlined" component="form" sx={{ p: 2 }} onSubmit={(e) => { e.preventDefault(); void add() }}>
+        <Stack sx={{ gap: 2 }}>
+          <strong>{text('导入配置', 'Import profile')}</strong>
+          <TextField value={name} onChange={(e) => setName(e.target.value)} label={text('名称', 'Name')} required disabled={busy} />
+          <TextField value={url} onChange={(e) => setUrl(e.target.value)} type="url" autoComplete="off"
+            label={text('HTTPS 订阅链接', 'HTTPS subscription URL')} disabled={busy || !!file}
+            helperText={text('只导入一次，不保存订阅链接。也可以选择 YAML 文件。', 'One-time import. The link is not saved. You can also import a YAML file.')} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Button component="label" disabled={busy || !!url.trim()}>
+              {text('选择 YAML 文件', 'Choose YAML file')}
+              <input hidden type="file" accept=".yaml,.yml" onChange={(e) => { setFile(e.target.files?.[0]); e.target.value = '' }} />
+            </Button>
+            {file && <Chip sx={{ maxWidth: '60%' }} label={file.name} onDelete={() => setFile(undefined)} />}
+          </Box>
+          <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!file === !!url.trim())}>
+            {text('导入', 'Import')}
+          </Button>
+        </Stack>
+      </Paper>
+    </Stack>
+  </Box>
+}
+
 function HeadlessLayout() {
   const { t } = useTranslation()
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
@@ -148,6 +234,9 @@ function HeadlessLayout() {
                 <LayoutItem to={navigationItems.proxies.path} icon={[<AltRouteOutlinedIcon key="mui" />, <ProxiesSvg key="svg" />]}>
                   {t(navigationItems.proxies.label)}
                 </LayoutItem>
+                <LayoutItem to={navigationItems.profiles.path} icon={[<FolderOutlinedIcon key="mui" />, <ProfilesSvg key="svg" />]}>
+                  {t(navigationItems.profiles.label)}
+                </LayoutItem>
                 <LayoutItem to={rules.path} icon={[<ForkRightOutlinedIcon key="mui" />, <RulesSvg key="svg" />]}>
                   {t(rules.label)}
                 </LayoutItem>
@@ -157,6 +246,7 @@ function HeadlessLayout() {
               <div className="the-bar" />
               <div className="the-content">
                 <Routes>
+                  <Route path="/profile" element={<HeadlessProfiles />} />
                   <Route path="/proxies" element={<HeadlessProxies />} />
                   <Route path="/rules" element={<HeadlessRules />} />
                   <Route path="*" element={<Navigate to="/rules" replace />} />

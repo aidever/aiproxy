@@ -5,7 +5,7 @@ use clash_verge_ai::{
 use serde_json::{Value, json};
 use serde_yaml_ng::Mapping;
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead as _, BufReader, Read as _, Write as _},
     net::TcpListener,
     sync::Mutex,
     thread,
@@ -200,6 +200,37 @@ async fn model_cannot_control_transport_or_escape_review() {
     let (url, observer) = scripted(incomplete);
     assert!(configured(url).propose(&host, request(false)).await.is_err());
     observer.join().unwrap();
+    assert_eq!(*host.0.lock().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn account_replacement_invalidates_review_even_for_the_same_provider_id() {
+    let host = Fixture(Mutex::new(0));
+    let (url, observer) = scripted(output(
+        json!({"kind":"DOMAIN","value":"example.org","target":"GROUP_2"}),
+    ));
+    let engine = configured(url.clone());
+    let proposal = engine.propose(&host, request(false)).await.unwrap();
+    observer.join().unwrap();
+    engine
+        .configure_provider(ProviderConfig {
+            provider_id: "fixture".into(),
+            model: "test".into(),
+            base_url: url,
+            api_key: Some("replacement".into()),
+        })
+        .unwrap();
+    let result = engine
+        .apply(
+            &host,
+            ApplyRequest {
+                profile_id: "p1".into(),
+                revision: "0".into(),
+                proposal_id: proposal.proposal_id,
+            },
+        )
+        .await;
+    assert_eq!(result.err().unwrap().code, "conflict");
     assert_eq!(*host.0.lock().unwrap(), 0);
 }
 

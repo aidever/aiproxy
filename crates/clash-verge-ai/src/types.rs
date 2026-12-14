@@ -44,6 +44,8 @@ pub struct ProviderInfo {
     pub provider_id: String,
     pub model: String,
     pub origin: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
 }
 
 #[derive(Default, Deserialize)]

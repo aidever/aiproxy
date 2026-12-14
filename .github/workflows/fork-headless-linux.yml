@@ -33,6 +33,50 @@ jobs:
       - run: pnpm run test
       - run: node scripts/verify-jing-desktop.mjs
       - run: pnpm run arch:check
+      - name: Exercise the desktop Web bundle with a Tauri IPC test double
+        run: |
+          python3 -m venv "$RUNNER_TEMP/web-qa"
+          "$RUNNER_TEMP/web-qa/bin/pip" install --only-binary=:all: --disable-pip-version-check 'playwright==1.56.0'
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          CHROMIUM="$chrome" "$RUNNER_TEMP/web-qa/bin/python" scripts/acceptance/desktop.py dist proxies profile rules
+
+  contract:
+    if: github.repository == 'aidever/aiproxy'
+    name: Check desktop Rust IPC and export Specta contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HUSKY: '0'
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .tool-versions
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          run_install: false
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare WebKit for IPC generation only (no installer)
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          mkdir -p src-tauri/sidecar src-tauri/resources dist
+          touch dist/index.html
+          for bin in jing-service jing-service-install jing-service-uninstall jing-mihomo jing-mihomo-alpha; do
+            touch "src-tauri/sidecar/${bin}-x86_64-unknown-linux-gnu"
+          done
+      - name: Export desktop API for review
+        run: |
+          pnpm gen:contract
+          sha256sum src/services/bindings.ts
+          git diff --no-color -- src/services/bindings.ts
+          pnpm exec tsrs -p . --noEmit
 
   verify:
     if: github.repository == 'aidever/aiproxy'
@@ -84,10 +128,19 @@ jobs:
           ./headless-test/mihomo -v
       - name: Exercise actual engine and headless Web API
         run: |
-          cargo test --locked -p clash-verge-ai
+          cargo test --locked -p clash-verge-ai --all-features
           export VERGE_TEST_MIHOMO="$PWD/headless-test/mihomo"
           env -u DISPLAY -u WAYLAND_DISPLAY cargo test --locked -p clash-verge-core --test mihomo -- --ignored
           env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/acceptance/headless.py target/debug/clash-verge-headless "$VERGE_TEST_MIHOMO" dist-headless
+          env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/acceptance/headless-profiles.py target/debug/clash-verge-headless "$VERGE_TEST_MIHOMO" dist-headless
+      - name: Exercise browser interactions against the real Linux core
+        if: matrix.arch == 'amd64'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/web-qa"
+          "$RUNNER_TEMP/web-qa/bin/pip" install --only-binary=:all: --disable-pip-version-check 'playwright==1.56.0'
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          env -u DISPLAY -u WAYLAND_DISPLAY VERGE_TEST_CHROME="$chrome" "$RUNNER_TEMP/web-qa/bin/python" scripts/acceptance/headless.py target/debug/clash-verge-headless headless-test/mihomo dist-headless
       - name: Archive smoke-tested Linux test package
         env:
           ARCH: ${{ matrix.arch }}

@@ -1,6 +1,7 @@
 #include "bridge.h"
 #include <jni.h>
 #include <stdlib.h>
+#include <string.h>
 #include "_cgo_export.h"
 
 static JavaVM *vm;
@@ -45,3 +46,21 @@ JNIEXPORT jint JNICALL Java_cn_jingproxy_vpn_JingVpnService_startEngine(JNIEnv *
     return result;
 }
 JNIEXPORT void JNICALL Java_cn_jingproxy_vpn_JingVpnService_stopEngine(JNIEnv *env, jclass cls) { jingStop(); }
+
+JNIEXPORT jbyteArray JNICALL Java_cn_jingproxy_vpn_JingVpnService_engineSnapshot(JNIEnv *env, jclass cls, jint kind) {
+    char *result = jingSnapshot(kind);
+    if (!result) return NULL;
+    size_t n = strlen(result);
+    jbyteArray value = (*env)->NewByteArray(env, (jsize) n);
+    if (value) (*env)->SetByteArrayRegion(env, value, 0, (jsize) n, (const jbyte *) result);
+    free(result);
+    return value;
+}
+
+JNIEXPORT jint JNICALL Java_cn_jingproxy_vpn_JingVpnService_engineSelect(JNIEnv *env, jclass cls, jbyteArray data) {
+    jbyte *value = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!value) return 1;
+    jint result = jingSelect((char *) value, (*env)->GetArrayLength(env, data));
+    (*env)->ReleaseByteArrayElements(env, data, value, JNI_ABORT);
+    return result;
+}

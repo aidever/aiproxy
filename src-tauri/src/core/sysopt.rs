@@ -236,9 +236,129 @@ async fn current_os_proxy_state(sys: Sysproxy, auto: Autoproxy) -> OsProxyState 
         })
 }
 
+mod proxy_lease;
+
+// Local mode has no persistent system-wide authority. Keep the complete post-write
+// snapshot in memory, never in diagnostics. A fresh process must not adopt old settings.
+#[cfg(target_os = "macos")]
+type Receipt = sysproxy::ProxySnapshot;
+
+#[cfg(target_os = "macos")]
+fn snapshot() -> Result<Receipt> {
+    Ok(Sysproxy::snapshot()?)
+}
+
+#[cfg(target_os = "macos")]
+fn matches_request(saved: &Receipt, sys: &Sysproxy, auto: &Autoproxy) -> bool {
+    target_is_already_in_place(saved, sys, auto)
+}
+
+#[cfg(target_os = "linux")]
+type Receipt = (Sysproxy, Autoproxy, [Sysproxy; 3]);
+
+#[cfg(target_os = "linux")]
+fn snapshot() -> Result<Receipt> {
+    Ok((
+        Sysproxy::get_system_proxy()?,
+        Autoproxy::get_auto_proxy()?,
+        [Sysproxy::get_http()?, Sysproxy::get_https()?, Sysproxy::get_socks()?],
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn matches_request(saved: &Receipt, sys: &Sysproxy, auto: &Autoproxy) -> bool {
+    if auto.enable {
+        saved.1 == *auto && !saved.0.enable
+    } else {
+        !saved.1.enable && saved.0.enable && saved.2.iter().all(|p| p.host == sys.host && p.port == sys.port)
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Clone, PartialEq, Eq)]
+struct Receipt {
+    proxy_enabled: u32,
+    server: std::string::String,
+    bypass: std::string::String,
+    pac: std::string::String,
+    // The WinINET setters also affect dial-up/VPN connections. Comparing only the first
+    // HTTP endpoint would lose split HTTPS/SOCKS settings and user changes to RAS.
+    connections: std::collections::BTreeMap<std::string::String, Vec<u8>>,
+}
+
+#[cfg(target_os = "windows")]
+fn snapshot() -> Result<Receipt> {
+    use std::io::ErrorKind;
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE},
+    };
+    let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let root = match machine
+        .open_subkey_with_flags(
+            r"SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings",
+            KEY_QUERY_VALUE,
+        )
+        .and_then(|key| key.get_value::<u32, _>("ProxySettingsPerUser"))
+    {
+        Ok(0) => HKEY_LOCAL_MACHINE,
+        Ok(_) => HKEY_CURRENT_USER,
+        Err(e) if e.kind() == ErrorKind::NotFound => HKEY_CURRENT_USER,
+        Err(e) => return Err(e.into()),
+    };
+    let settings = RegKey::predef(root).open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings")?;
+    let text = |name: &str| -> std::io::Result<std::string::String> {
+        match settings.get_value(name) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(std::string::String::new()),
+            other => other,
+        }
+    };
+    let mut connections = std::collections::BTreeMap::new();
+    for entry in settings
+        .open_subkey_with_flags("Connections", KEY_QUERY_VALUE)?
+        .enum_values()
+    {
+        let (key, value) = entry?;
+        if !key.eq_ignore_ascii_case("WinHttpSettings") && !key.eq_ignore_ascii_case("SavedLegacySettings") {
+            connections.insert(key, value.bytes);
+        }
+    }
+    Ok(Receipt {
+        proxy_enabled: settings.get_value("ProxyEnable")?,
+        server: text("ProxyServer")?,
+        bypass: text("ProxyOverride")?,
+        pac: text("AutoConfigURL")?,
+        connections,
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn matches_request(saved: &Receipt, sys: &Sysproxy, auto: &Autoproxy) -> bool {
+    if auto.enable {
+        saved.proxy_enabled == 0 && saved.pac == auto.url
+    } else {
+        saved.proxy_enabled == 1
+            && saved.server == format!("{}:{}", sys.host, sys.port)
+            && saved.bypass == sys.bypass
+            && saved.pac.is_empty()
+    }
+}
+
+async fn release_local(receipt: Option<Receipt>) -> Result<()> {
+    tokio::task::spawn_blocking(move || {
+        proxy_lease::release(receipt.as_ref(), snapshot, || {
+            disable_both(
+                || skip_without_network_service(false, Sysproxy::default().set_system_proxy()).map(|_| ()),
+                || skip_without_network_service(false, Autoproxy::default().set_auto_proxy()).map(|_| ()),
+            )
+        })
+    })
+    .await?
+}
+
 pub(crate) struct Sysopt {
-    // Owns the proxy target pair; every reader and writer goes through this lock.
-    proxy_state_lock: TokioMutex<(Sysproxy, Autoproxy)>,
+    // Only verified, successful local writes create cleanup authority.
+    proxy_state_lock: TokioMutex<Option<Receipt>>,
     reset_sysproxy: AtomicBool,
     guard: TokioMutex<GuardMonitor>,
 }
@@ -246,7 +366,7 @@ pub(crate) struct Sysopt {
 impl Default for Sysopt {
     fn default() -> Self {
         Self {
-            proxy_state_lock: TokioMutex::new((Sysproxy::default(), Autoproxy::default())),
+            proxy_state_lock: TokioMutex::new(None),
             reset_sysproxy: AtomicBool::new(false),
             guard: TokioMutex::new(GuardMonitor::new(GuardType::None, Duration::from_secs(30))),
         }
@@ -382,33 +502,29 @@ impl Sysopt {
     pub(super) async fn update_sysproxy(&self) -> Result<()> {
         let mut proxy_state = self.proxy_state_lock.lock().await;
         let verge = Config::verge().await.latest_arc();
+        if !verge.enable_system_proxy.unwrap_or_default() {
+            return self.release_proxy_locked(&mut proxy_state).await;
+        }
         // Configured, not live: this runs while the Core is being started or restarted, and
         // asking a Core that is not up yet would only fall back here anyway.
         let port = MixedPort::desired().await;
         let pac_port = server::embedded_server_port()?;
         let bypass = get_bypass().await;
 
-        let (sys_enable, pac_enable, proxy_host, proxy_guard) = (
-            verge.enable_system_proxy.unwrap_or_default(),
+        let (pac_enable, proxy_host, proxy_guard) = (
             verge.proxy_auto_config.unwrap_or_default(),
             verge.proxy_host.as_deref().unwrap_or("127.0.0.1"),
             verge.enable_proxy_guard.unwrap_or_default(),
         );
 
         let (sys, auto, guard_type) = {
-            let (sys, auto) = &mut *proxy_state;
+            let (mut sys, mut auto) = (Sysproxy::default(), Autoproxy::default());
             sys.host = proxy_host.into();
             sys.port = port;
             sys.bypass = bypass.into();
             auto.url = format!("http://{proxy_host}:{pac_port}/commands/pac");
 
-            // `enable_system_proxy` is the master switch.
-            // When disabled, force clear both global proxy and PAC at OS level.
-            let guard_type = if !sys_enable {
-                sys.enable = false;
-                auto.enable = false;
-                GuardType::None
-            } else if pac_enable {
+            let guard_type = if pac_enable {
                 sys.enable = false;
                 auto.enable = true;
                 if proxy_guard {
@@ -426,7 +542,7 @@ impl Sysopt {
                 }
             };
 
-            (sys.clone(), auto.clone(), guard_type)
+            (sys, auto, guard_type)
         };
 
         let mut guard = self.guard.lock().await;
@@ -468,12 +584,22 @@ impl Sysopt {
                     Err(error) => return Err((earlier_step_reached_os, error)),
                 }
             }
-            Ok(())
+            // Read back the exact successful write. Do not assume the OS accepted the
+            // requested target, and never claim a setting that another program replaced.
+            Ok(snapshot().ok().filter(|saved| matches_request(saved, &sys, &auto)))
         })
         .await;
 
         let (earlier_step_completed, error) = match applied {
-            Ok(Ok(())) => {
+            Ok(Ok(receipt)) => {
+                if receipt.is_none() {
+                    logging!(
+                        warn,
+                        Type::Core,
+                        "could not confirm system proxy ownership; skipping unverified cleanup"
+                    );
+                }
+                *proxy_state = receipt;
                 guard.set_guard_type(guard_type);
                 return Ok(());
             }
@@ -510,31 +636,20 @@ impl Sysopt {
             self.reset_sysproxy.store(false, Ordering::SeqCst);
         });
         let mut proxy_state = self.proxy_state_lock.lock().await;
-        let guard = self.guard.lock().await;
+        self.release_proxy_locked(&mut proxy_state).await
+    }
+
+    async fn release_proxy_locked(&self, receipt: &mut Option<Receipt>) -> Result<()> {
+        let mut guard = self.guard.lock().await;
         let drained = Self::drain_guard(&guard).await;
-
-        // 直接关闭所有代理
-        let (sys, auto) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.enable = false;
-            auto.enable = false;
-            (sys.clone(), auto.clone())
-        };
-
-        // The match is trustworthy only after the guard drained.
-        if cfg!(target_os = "macos")
-            && drained
-            && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
-        {
+        guard.set_guard_type(GuardType::None);
+        if receipt.is_none() {
             return Ok(());
         }
-
-        disable_until_the_last_write_is_ours(
-            drained,
-            || disable_all_proxies(sys.clone(), auto.clone()),
-            || Self::drain_guard(&guard),
-        )
-        .await
+        disable_until_the_last_write_is_ours(drained, || release_local(receipt.clone()), || Self::drain_guard(&guard))
+            .await?;
+        *receipt = None;
+        Ok(())
     }
 }
 

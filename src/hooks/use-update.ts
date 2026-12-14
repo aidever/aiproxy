@@ -1,5 +1,5 @@
 import { fetchCacheData, setCacheData, useQuery } from '@/services/query-client'
-import { checkForUpdate } from '@/services/update'
+import { checkForUpdate, hasSignedAppUpdates } from '@/services/update'
 
 import { useVerge } from './use-verge'
 
@@ -23,7 +23,8 @@ export const useUpdate = (enabled: boolean = true) => {
   const { verge } = useVerge()
   const { auto_check_update } = verge || {}
 
-  const shouldCheck = enabled && auto_check_update !== false
+  const shouldCheck =
+    hasSignedAppUpdates && enabled && auto_check_update !== false
 
   const fetchUpdate = async () => {
     const result = await checkForUpdate()
@@ -43,6 +44,8 @@ export const useUpdate = (enabled: boolean = true) => {
   })
 
   const checkUpdate = async () => {
+    if (!hasSignedAppUpdates)
+      throw new Error('Jing has no signed update channel')
     const data = await fetchCacheData(['checkUpdate'], fetchUpdate)
     return { data }
   }
@@ -50,14 +53,15 @@ export const useUpdate = (enabled: boolean = true) => {
   const { data: lastCheckUpdate } = useQuery({
     queryKey: [LAST_CHECK_KEY],
     queryFn: readLastCheckTime,
+    enabled: hasSignedAppUpdates,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
 
   return {
-    updateInfo,
+    updateInfo: hasSignedAppUpdates ? updateInfo : null,
     checkUpdate,
     loading: isValidating,
-    lastCheckUpdate: lastCheckUpdate ?? null,
+    lastCheckUpdate: hasSignedAppUpdates ? (lastCheckUpdate ?? null) : null,
   }
 }

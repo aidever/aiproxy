@@ -8,7 +8,6 @@ import android.net.VpnService;
 import android.os.*;
 import android.util.Log;
 import java.io.*;
-import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
@@ -28,6 +27,8 @@ public final class JingVpnService extends VpnService {
     private volatile boolean dead;
     private static native int startEngine(int fd, String sandbox, byte[] config);
     private static native void stopEngine();
+    static native byte[] engineSnapshot(int kind);
+    static native int engineSelect(byte[] request);
 
     public static boolean protectOutbound(int fd) {
         JingVpnService owner = outboundOwner;
@@ -56,14 +57,8 @@ public final class JingVpnService extends VpnService {
     private void connect() {
         String failure = null;
         try {
-            byte[] data;
-            File profile = new File(getFilesDir(), "profile.yaml");
-            if (profile.exists()) {
-                long size = profile.length();
-                if (size < 1 || size > 1048576) throw new IOException("profile exceeds limit");
-                data = Files.readAllBytes(profile.toPath());
-                if (data.length == 0 || data.length > 1048576) throw new IOException("profile exceeds limit");
-            } else data = DIRECT.getBytes(StandardCharsets.UTF_8);
+            byte[] data = VpnProfiles.readActive(this);
+            if (data == null) data = DIRECT.getBytes(StandardCharsets.UTF_8);
             System.loadLibrary("jingvpn");
             if (requestedStop) return;
             device = new Builder().setSession(getString(R.string.jing_vpn_name)).setMtu(1500)

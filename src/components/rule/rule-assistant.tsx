@@ -18,7 +18,7 @@ import {
   Typography,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useAppRefreshers } from '@/providers/app-data-context'
@@ -34,9 +34,15 @@ import {
   type RuleReceipt,
 } from '@/services/ai-rules'
 
+import { UsageLink } from './chat-accounts'
 import { RuleComposer, RuleProviderSetup, RuleReview } from './rule-composer'
 
 const messages = {
+  oauth_scope: 'rules.ai.noScope',
+  oauth_cancelled: 'rules.ai.cancelled',
+  oauth_invalid: 'rules.ai.signInAgain',
+  oauth_limit: 'rules.ai.limit',
+  oauth_unavailable: 'rules.ai.authUnavailable',
   invalid_request: 'rules.ai.invalid',
   sensitive_input: 'rules.ai.sensitive',
   provider_unavailable: 'rules.ai.noModel',
@@ -58,11 +64,18 @@ function errorKey(error: unknown) {
 }
 
 type Receipt = RuleReceipt & { total: number }
-type Task = 'loading' | 'planning' | 'applying' | 'saving' | 'undoing'
+type Task =
+  | 'connecting'
+  | 'loading'
+  | 'planning'
+  | 'applying'
+  | 'saving'
+  | 'undoing'
 type Fault =
   | (typeof messages)[keyof typeof messages]
   | 'rules.ai.failed'
   | 'rules.ai.unknown'
+  | 'rules.ai.revoke'
   | 'rules.ai.refreshFailed'
 
 export const RuleAssistant = () => {
@@ -78,9 +91,20 @@ export const RuleAssistant = () => {
   const [setup, setSetup] = useState(false)
   const [task, setTask] = useState<Task>()
   const [fault, setFault] = useState<Fault>()
+  const [checked, setChecked] =
+    useState<Pick<RuleContext, 'profileId' | 'ruleCount'>>()
+  const chatFailure = useCallback(
+    (error: unknown) =>
+      setFault(
+        error == null
+          ? undefined
+          : (errorKey(error) ?? 'rules.ai.authUnavailable'),
+      ),
+    [],
+  )
   const [reverted, setReverted] = useState(false)
   const titleId = useId()
-  const paperRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const runIdRef = useRef(0)
   const writing = task === 'applying' || task === 'undoing' || task === 'saving'
@@ -89,10 +113,14 @@ export const RuleAssistant = () => {
     const viewport = window.visualViewport
     if (!open || !viewport) return
     const fit = () => {
-      const root = paperRef.current?.closest<HTMLElement>('[role=presentation]')
+      const root = dialogRef.current
       if (!root) return
       root.style.height = viewport.height + 'px'
       root.style.top = viewport.offsetTop + 'px'
+      root.style.setProperty(
+        '--rule-draft-height',
+        Math.max(50, viewport.height - 221) + 'px',
+      )
     }
     fit()
     viewport.addEventListener('resize', fit)
@@ -103,8 +131,9 @@ export const RuleAssistant = () => {
     }
   }, [open])
 
-  const load = async (preferred = providerId) => {
+  const load = async (preferred = providerId, verifyRevoke = false) => {
     const id = ++runIdRef.current
+    setChecked(undefined)
     setTask('loading')
     setPlan(undefined)
     setContext(undefined)
@@ -121,6 +150,7 @@ export const RuleAssistant = () => {
           : (next.providers[0]?.providerId ?? ''),
       )
       setSetup(!next.providers.length && !isWebRules())
+      if (verifyRevoke) setFault('rules.ai.revoke')
     } catch (error) {
       if (runIdRef.current === id)
         setFault(errorKey(error) ?? 'rules.ai.failed')
@@ -144,6 +174,8 @@ export const RuleAssistant = () => {
   const propose = async () => {
     if (!context || task || plan || !providerId || !draft.trim()) return
     const id = ++runIdRef.current
+    // A disabled submit loses focus to the document before the dialog trap runs.
+    headingRef.current?.focus({ preventScroll: true })
     setTask('planning')
     setFault(undefined)
     try {
@@ -209,15 +241,19 @@ export const RuleAssistant = () => {
       }
     } catch (error) {
       const failure = errorKey(error)
-      if (!failure || failure === 'rules.ai.stale') {
-        setReceipt(undefined)
-        setPlan(undefined)
-        setContext(undefined)
-        setOpen(true)
-        setFault(failure ?? 'rules.ai.unknown')
-        await Promise.allSettled([previewRules(), refreshRules()])
-      } else {
-        setFault(failure)
+      // The host consumes a proposal on the first write attempt. Never retry that ticket.
+      setReceipt(undefined)
+      setPlan(undefined)
+      setContext(undefined)
+      setOpen(true)
+      setFault(failure ?? 'rules.ai.unknown')
+      const [snapshot] = await Promise.allSettled([
+        previewRules(),
+        refreshRules(),
+      ])
+      if (snapshot.status === 'fulfilled') {
+        const { profileId, ruleCount } = snapshot.value
+        setChecked({ profileId, ruleCount })
       }
     } finally {
       setTask(undefined)
@@ -228,7 +264,7 @@ export const RuleAssistant = () => {
     fault === 'rules.ai.stale' || fault === 'rules.ai.unknown'
   const missing = context && !context.providers.length && isWebRules()
   const busy = !!task
-  const back = plan || (setup && !!context?.providers.length)
+  const back = setup && !!context?.providers.length
   const headingText = plan
     ? t('rules.ai.review')
     : setup
@@ -249,6 +285,7 @@ export const RuleAssistant = () => {
         sx={{
           textTransform: 'none',
           whiteSpace: 'nowrap',
+          '&:not(.Mui-disabled)': { bgcolor: 'primary.dark', color: '#fff' },
           minHeight: 34,
           '@media (max-width:480px)': { minHeight: 44 },
           '&:focus-visible': {
@@ -261,6 +298,7 @@ export const RuleAssistant = () => {
       </Button>
 
       <Dialog
+        ref={dialogRef}
         open={open}
         onClose={close}
         fullWidth
@@ -268,9 +306,26 @@ export const RuleAssistant = () => {
         aria-labelledby={titleId}
         slotProps={{
           paper: {
-            ref: paperRef,
             sx: {
               m: 1.25,
+              maxWidth: 'calc(100% - 20px)',
+              backgroundImage: 'none',
+              '& .MuiButton-contained.MuiButton-colorPrimary, & .MuiButton-text.MuiButton-colorPrimary':
+                {
+                  fontWeight: 600,
+                },
+              '& .MuiButton-contained.MuiButton-colorPrimary:not(.Mui-disabled)':
+                {
+                  bgcolor: (theme) => theme.palette.primary.dark,
+                  color: '#fff',
+                },
+              '& .MuiButton-text.MuiButton-colorPrimary:not(.Mui-disabled)': {
+                color: (theme) =>
+                  theme.palette.mode === 'dark'
+                    ? theme.palette.primary.light
+                    : theme.palette.primary.dark,
+              },
+              '& .MuiDialogActions-root > :not(:first-of-type)': { ml: 0 },
               width: 'min(560px, calc(100% - 20px))',
               borderRadius: 3,
               maxHeight:
@@ -286,12 +341,15 @@ export const RuleAssistant = () => {
                 minHeight: 0,
               },
               '& .MuiDialogActions-root': {
-                pt: 1.25,
+                pt: 1.5,
+                borderTop: 1,
+                borderColor: 'divider',
                 pb: { xs: 1.5, sm: 2 },
                 gap: 1,
                 flexWrap: 'wrap',
               },
               '& .MuiButton-root': {
+                borderRadius: 2,
                 minHeight: 40,
                 textTransform: 'none',
                 lineHeight: 1.4,
@@ -299,11 +357,12 @@ export const RuleAssistant = () => {
               '& .MuiIconButton-root': { width: 40, height: 40 },
               '& summary': {
                 cursor: 'pointer',
+                fontFamily: (theme) => theme.typography.fontFamily,
                 fontSize: 14,
                 lineHeight: 1.45,
                 paddingBlock: '10px',
               },
-              '& summary:focus-visible, & button:focus-visible, & [role=combobox]:focus-visible':
+              '& summary:focus-visible, & select:focus-visible, & button:focus-visible, & [role=combobox]:focus-visible':
                 {
                   outline: (theme) =>
                     '2px solid ' + theme.palette.primary.main + ' !important',
@@ -316,6 +375,8 @@ export const RuleAssistant = () => {
                 '& .MuiIconButton-root': { width: 44 },
               },
               '@media(max-height:400px)': {
+                '& .MuiButton-root, & .MuiIconButton-root': { minHeight: 40 },
+                '& .MuiDialogContent-root': { pt: 0.75, pb: 0.5 },
                 '& .MuiDialogTitle-root, & .MuiDialogActions-root': { py: 0.5 },
               },
             },
@@ -382,11 +443,24 @@ export const RuleAssistant = () => {
             }}
           >
             {t(fault)}
+            {fault === 'rules.ai.limit' && !isWebRules() && (
+              <Box sx={{ mt: 1 }}>
+                <UsageLink primary />
+              </Box>
+            )}
           </Alert>
         )}
         {!context || needsRefresh || missing ? (
           <>
             <DialogContent>
+              {checked && (
+                <Typography variant="body2">
+                  {t('rules.ai.currentCount', {
+                    id: checked.profileId,
+                    total: checked.ruleCount,
+                  })}
+                </Typography>
+              )}
               {missing ? (
                 <Typography variant="body2">
                   {t('rules.ai.webSetup')}
@@ -408,7 +482,27 @@ export const RuleAssistant = () => {
             )}
           </>
         ) : setup ? (
-          <RuleProviderSetup save={save} pending={busy} />
+          <RuleProviderSetup
+            save={save}
+            pending={busy}
+            active={context.providers.find((p) => p.providerId === providerId)}
+            chat={{
+              changed: (id, verify) => void load(id, verify),
+              onFailure: chatFailure,
+              setPending: (value, connecting) => {
+                if (value) setFault(undefined)
+                setTask((current) =>
+                  value
+                    ? connecting
+                      ? 'connecting'
+                      : 'saving'
+                    : current === 'saving' || current === 'connecting'
+                      ? undefined
+                      : current,
+                )
+              },
+            }}
+          />
         ) : plan ? (
           <>
             <DialogContent>
@@ -446,6 +540,8 @@ export const RuleAssistant = () => {
             providerId={providerId}
             selectProvider={(id) => {
               setProviderId(id)
+              setPlan(undefined)
+              setFault(undefined)
               setIncludeEndpoints(false)
             }}
             configure={() => {

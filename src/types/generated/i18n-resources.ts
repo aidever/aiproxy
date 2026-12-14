@@ -649,26 +649,42 @@ export interface TranslationResources {
     }
     rules: {
       ai: {
+        account: string
+        activate: string
+        addAccount: string
+        apiKeyHint: string
         applied: string
         apply: string
+        authUnavailable: string
+        cancelled: string
+        chatPlan: string
+        choose: string
         configure: string
+        current: string
+        currentCount: string
         direct: string
         directExample: string
         disclosure: string
+        disconnect: string
         domain: string
         endpoint: string
         failed: string
+        gotIt: string
         include: string
         insert: string
         invalid: string
+        limit: string
         lines: string
+        manage: string
         model: string
         name: string
         noModel: string
+        noScope: string
         notApplied: string
         placeholder: string
         planning: string
         port: string
+        portWarning: string
         preview: string
         priority: string
         private: string
@@ -682,9 +698,11 @@ export interface TranslationResources {
         reverted: string
         review: string
         revise: string
+        revoke: string
         sensitive: string
         sessionOnly: string
         sharing: string
+        signInAgain: string
         stale: string
         suffix: string
         targetExample: string
@@ -695,7 +713,9 @@ export interface TranslationResources {
         unknown: string
         unsupported: string
         upstream: string
+        waiting: string
         webSetup: string
+        welcome: string
       }
       feedback: {
         notifications: {

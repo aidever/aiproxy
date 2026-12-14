@@ -62,7 +62,15 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
 
 const bootstrap = async () => {
   if (isTauri() && /Android/i.test(navigator.userAgent)) {
-    const { default: AndroidHome } = await import('./pages/android-home')
+    const [{ default: AndroidHome }] = await Promise.all([
+      import('./pages/android-home'),
+      initializeLanguage(navigator.language).catch((error: unknown) => {
+        console.warn(
+          '[main.tsx] Unable to load Android language resources:',
+          error,
+        )
+      }),
+    ])
     createRoot(container).render(<AndroidHome />)
     return
   }

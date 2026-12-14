@@ -13,20 +13,31 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.util.concurrent.Executors
 
 @InvokeArg
 internal class ProfileArgs {
     var yaml: String = ""
+    var name: String = ""
+    var url: String? = null
+    var id: String? = null
 }
+
+@InvokeArg
+internal class SelectArgs {
+    var group: String = ""
+    var member: String = ""
+}
+
+private val engineWorker = Executors.newSingleThreadExecutor()
 
 @TauriPlugin
 class AndroidVpnPlugin(private val activity: Activity) : Plugin(activity) {
-    private val profile: File get() = File(activity.filesDir, "profile.yaml")
+    private val profiles = VpnProfiles(activity.applicationContext)
     private var consentActivity: Activity? = null
+    private var profileEditInFlight = false
+    private val profileWorker = Executors.newSingleThreadExecutor()
 
     override fun onDestroy(activity: AppCompatActivity) {
         if (consentActivity === activity) consentActivity = null
@@ -42,7 +53,7 @@ class AndroidVpnPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("VPN permission requires an active window.")
             return@runOnUiThread
         }
-        if (consentActivity != null || JingVpnService.busy || JingVpnService.connected) {
+        if (profileEditInFlight || consentActivity != null || JingVpnService.busy || JingVpnService.connected) {
             resolve(invoke)
             return@runOnUiThread
         }
@@ -82,40 +93,94 @@ class AndroidVpnPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun profiles(invoke: Invoke) = activity.runOnUiThread {
+        resolveProfiles(invoke, edit = false) { profiles.manifest() }
+    }
+
+    @Command
     fun importProfile(invoke: Invoke) = activity.runOnUiThread {
         if (!profileEditable(invoke)) return@runOnUiThread
-        val scratch = File(activity.filesDir, "profile.new")
-        try {
-            val data = invoke.parseArgs(ProfileArgs::class.java).yaml.toByteArray()
-            if (data.isEmpty() || data.size > 1_048_576) {
-                invoke.reject("Select a non-empty YAML profile under 1 MiB.")
-                return@runOnUiThread
-            }
-            FileOutputStream(scratch).use { it.write(data); it.fd.sync() }
-            Files.move(scratch.toPath(), profile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            clearError()
-            resolve(invoke)
-        } catch (_: IOException) {
-            invoke.reject("Unable to write the local profile.")
-        } finally {
-            scratch.delete()
+        val args = invoke.parseArgs(ProfileArgs::class.java)
+        resolveProfiles(invoke) { profiles.save(args.name, args.yaml, args.url, args.id) }
+    }
+
+    @Command
+    fun selectProfile(invoke: Invoke) = activity.runOnUiThread {
+        if (!profileEditable(invoke)) return@runOnUiThread
+        val id = invoke.parseArgs(ProfileArgs::class.java).id
+        resolveProfiles(invoke) {
+            val result = if (id == null) {
+                profiles.reset()
+                profiles.manifest()
+            } else profiles.activate(id)
+            result
         }
     }
 
     @Command
-    fun resetProfile(invoke: Invoke) = activity.runOnUiThread {
+    fun removeProfile(invoke: Invoke) = activity.runOnUiThread {
         if (!profileEditable(invoke)) return@runOnUiThread
-        try {
-            Files.deleteIfExists(profile.toPath())
-            clearError()
-            resolve(invoke)
-        } catch (_: IOException) {
-            invoke.reject("Unable to remove the local profile.")
+        val id = invoke.parseArgs(ProfileArgs::class.java).id
+        resolveProfiles(invoke) { profiles.remove(id ?: throw IOException()) }
+    }
+
+    @Command
+    fun readSubscription(invoke: Invoke) = activity.runOnUiThread {
+        if (!profileEditable(invoke)) return@runOnUiThread
+        val id = invoke.parseArgs(ProfileArgs::class.java).id
+        resolveProfiles(invoke, edit = false) { profiles.subscription(id ?: throw IOException()) }
+    }
+
+    private fun resolveProfiles(invoke: Invoke, edit: Boolean = true, action: () -> JSObject) {
+        if (edit) profileEditInFlight = true
+        profileWorker.execute {
+            val result = runCatching(action)
+            activity.runOnUiThread {
+                if (edit) profileEditInFlight = false
+                result.onSuccess {
+                    if (edit) clearError()
+                    invoke.resolve(it)
+                }.onFailure { invoke.reject("The requested local profile operation failed.") }
+            }
         }
     }
 
+    @Command
+    fun rules(invoke: Invoke) = readEngine(invoke, 1)
+
+    @Command
+    fun groups(invoke: Invoke) = readEngine(invoke, 2)
+
+    @Command
+    fun select(invoke: Invoke) = engineWorker.execute {
+        if (!JingVpnService.connected || JingVpnService.busy) {
+            invoke.reject("Start the VPN before selecting a proxy.")
+            return@execute
+        }
+        val args = invoke.parseArgs(SelectArgs::class.java)
+        val request = JSObject().put("group", args.group).put("member", args.member)
+        if (JingVpnService.engineSelect(request.toString().toByteArray()) != 0) {
+            invoke.reject("This group cannot select the requested proxy.")
+            return@execute
+        }
+        resolve(invoke)
+    }
+
+    private fun readEngine(invoke: Invoke, kind: Int) = engineWorker.execute {
+        if (!JingVpnService.connected || JingVpnService.busy) {
+            invoke.reject("Start the VPN to read the active Mihomo configuration.")
+            return@execute
+        }
+        val data = JingVpnService.engineSnapshot(kind)
+        if (data == null) {
+            invoke.reject("The active configuration could not be read.")
+            return@execute
+        }
+        invoke.resolve(JSObject(data.toString(Charsets.UTF_8)))
+    }
+
     private fun profileEditable(invoke: Invoke): Boolean {
-        if (consentActivity == null && !JingVpnService.busy && !JingVpnService.connected) return true
+        if (consentActivity == null && !profileEditInFlight && !JingVpnService.busy && !JingVpnService.connected) return true
         invoke.reject("Stop the VPN before changing profiles.")
         return false
     }
@@ -137,7 +202,7 @@ class AndroidVpnPlugin(private val activity: Activity) : Plugin(activity) {
     private fun resolve(invoke: Invoke, state: String = JingVpnService.state) {
         val result = JSObject()
         result.put("state", state)
-        result.put("profile", if (profile.isFile) "local" else "direct")
+        result.put("profile", if (File(activity.filesDir, "vpn-active").isFile || File(activity.filesDir, "profile.yaml").isFile) "local" else "direct")
         if (state == "error") JingVpnService.error?.let { result.put("error", it) }
         invoke.resolve(result)
     }
