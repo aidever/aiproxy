@@ -1,11 +1,11 @@
 name: Jing upstream Tauri Android validation
 on:
   push:
-    branches: [build/validate-tauri-android]
+    branches: [build/validate-tauri-android-live]
 permissions:
   contents: read
 concurrency:
-  group: jing-tauri-android-validation
+  group: jing-tauri-android-live-validation
   cancel-in-progress: true
 jobs:
   apk:

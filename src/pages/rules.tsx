@@ -1,6 +1,14 @@
 import { Box } from '@mui/material'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
+import type { Rule } from 'tauri-plugin-mihomo-api'
 
 import {
   BaseEmpty,
@@ -16,22 +24,18 @@ import { usePageSearch } from '@/hooks/use-page-search'
 import { useVisibility } from '@/hooks/use-visibility'
 import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
 
-const RulesPage = () => {
-  const { t } = useTranslation()
-  const { rules = [] } = useRulesData()
-  const { refreshRules, refreshRuleProviders } = useAppRefreshers()
+export function RulesList({
+  title,
+  rules,
+  providerButton,
+}: {
+  title: string
+  rules: Rule[]
+  providerButton?: ReactNode
+}) {
   const { searchState, match, onSearch } = usePageSearch('rules')
   const virtuosoRef = useRef<VirtualListHandle>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
-  const pageVisible = useVisibility()
-
-  // 页面可见时刷新规则数据：挂载时可见或从隐藏恢复可见各触发一次
-  useEffect(() => {
-    if (pageVisible) {
-      refreshRules()
-      refreshRuleProviders()
-    }
-  }, [refreshRules, refreshRuleProviders, pageVisible])
 
   const filteredRules = useMemo(() => {
     const indices: number[] = []
@@ -52,18 +56,14 @@ const RulesPage = () => {
   return (
     <BasePage
       full
-      title={t('rules.page.title')}
+      title={title}
       contentStyle={{
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'auto',
       }}
-      header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <ProviderButton />
-        </Box>
-      }
+      header={providerButton}
     >
       <Box
         sx={{
@@ -106,4 +106,22 @@ const RulesPage = () => {
   )
 }
 
-export default RulesPage
+export default function RulesPage() {
+  const { t } = useTranslation()
+  const { rules } = useRulesData()
+  const { refreshRules, refreshRuleProviders } = useAppRefreshers()
+  const pageVisible = useVisibility()
+  useEffect(() => {
+    if (pageVisible) {
+      refreshRules()
+      refreshRuleProviders()
+    }
+  }, [refreshRules, refreshRuleProviders, pageVisible])
+  return (
+    <RulesList
+      title={t('rules.page.title')}
+      rules={rules}
+      providerButton={<ProviderButton />}
+    />
+  )
+}

@@ -34,6 +34,11 @@ tauri = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+clash-verge-subscription = { workspace = true }
+reqwest = { workspace = true }
+serde_yaml_ng = { workspace = true }
+
 [target.'cfg(not(target_os = "android"))'.dependencies]
 clash-verge-draft = { workspace = true }
 clash-verge-task = { workspace = true }
